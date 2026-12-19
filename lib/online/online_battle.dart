@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+import '../audio/audio_policy.dart';
 import '../audio/game_audio.dart';
 import 'error_feedback_policy.dart';
 import 'motion_cue_gate.dart';
@@ -58,8 +59,11 @@ class _OnlineBattleScreenState extends State<OnlineBattleScreen> {
       // A death, base attack, or user-requested urgent message outranks
       // pending sonar speech and low-priority ambient echoes.
       cueEpoch.interrupt();
+      // Emergency notice ducks normal/ambient cues, never P0/P1 cues.
+      audio.notifyEmergency();
       HapticFeedback.heavyImpact();
-      unawaited(audio.speak(message,interrupt:true));
+      unawaited(audio.speak(message,interrupt:true,
+        priority:AudioPriority.p0));
     }
   }
   Future<void> joinRoom() async {
@@ -126,7 +130,8 @@ class _OnlineBattleScreenState extends State<OnlineBattleScreen> {
     setState((){});
     send('move',{'forward':forward,'strafe':strafe});
     HapticFeedback.selectionClick();
-    unawaited(audio.speak('持续'+direction+'，再按一次停止',interrupt:true));
+    unawaited(audio.speak('持续'+direction+'，再按一次停止',interrupt:true,
+      priority:AudioPriority.p1));
     moveTimer=Timer.periodic(const Duration(milliseconds:120),(_){
       if(!mounted||!connected||frame?['phase']!='fighting' ||
           ((map(frame?['me'])?['hp'] as num?)?.toInt()??0)<=0){
@@ -209,8 +214,10 @@ class _OnlineBattleScreenState extends State<OnlineBattleScreen> {
       case 'event':
         final ev=map(packet['data']);if(ev==null)return;
         final cue=(ev['cue']??'').toString();
-        audio.play(cue);
         final priority=(ev['priority'] as num?)?.toInt()??2;
+        final audioPriority=AudioPriority.fromLevel(priority);
+        audio.play(cue,priority:audioPriority);
+        if(audioPriority==AudioPriority.p0)audio.notifyEmergency();
         if(priority<=1){
           final message=(ev['text']??'').toString();
           report(message,urgent:priority==0);
@@ -222,7 +229,8 @@ class _OnlineBattleScreenState extends State<OnlineBattleScreen> {
               final scan=cueEpoch.current;
               Future.delayed(const Duration(milliseconds:350),(){
                 if(mounted&&cueEpoch.valid(scan)){
-                  unawaited(audio.speak(message));
+                  unawaited(audio.speak(message,
+                    priority:AudioPriority.p1));
                 }
               });
             }
@@ -237,7 +245,12 @@ class _OnlineBattleScreenState extends State<OnlineBattleScreen> {
         }
         final now=DateTime.now().millisecondsSinceEpoch;
         if(!errorPolicy.shouldNotify(error,now))return;
-        audio.play(error.contains('冷却')?'cooldown':'blocked');
+        final errorCue=error.contains('冷却')?'cooldown':'blocked';
+        // Only the repeated sound is gated; speech and haptics keep the
+        // original semantics so error notices are not weakened.
+        if(audio.allowErrorCue(errorCue,now)){
+          audio.play(errorCue,priority:AudioPriority.p2);
+        }
         final speak=errorPolicy.shouldSpeak(error);
         if(speak)HapticFeedback.mediumImpact();
         report(error,urgent:speak);
