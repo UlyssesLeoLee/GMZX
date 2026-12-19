@@ -11,9 +11,10 @@ import struct
 import time
 import urllib.request
 
-# Hard self-imposed budget: the CI step wraps this script in `timeout 45s`,
-# so fail loudly well before that instead of silently skipping any scenario.
-DEADLINE_SECONDS = 30
+# Hard self-imposed budget: the runner wraps this script in `timeout 180s`,
+# so fail loudly before that instead of silently skipping any scenario.
+# The slowest scenario is the 90s full-team-forfeit settlement.
+DEADLINE_SECONDS = 170
 _DEADLINE = None
 
 def check_deadline():
@@ -46,10 +47,10 @@ class Client:
             (key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()
         ).digest()).decode()
         assert headers.get("sec-websocket-accept") == expected
-    def send(self, payload: dict):
-        data = json.dumps(payload, ensure_ascii=False).encode()
+    def _send_frame(self, opcode: int, data: bytes):
+        """Send one masked client frame with the given opcode and raw payload."""
         mask = os.urandom(4)
-        header = bytearray([0x81])
+        header = bytearray([opcode])
         if len(data) < 126:
             header.append(len(data) | 0x80)
         elif len(data) <= 65535:
@@ -60,11 +61,14 @@ class Client:
         header.extend(mask)
         self.s.sendall(bytes(header) + bytes(v ^ mask[i % 4]
                             for i, v in enumerate(data)))
+    def send(self, payload: dict):
+        self._send_frame(0x81, json.dumps(payload, ensure_ascii=False).encode())
+    def send_text(self, text: str):
+        """Send an arbitrary (possibly malformed) UTF-8 text frame."""
+        self._send_frame(0x81, text.encode("utf-8"))
     def send_binary(self, data=b'ignored'):
-        mask = os.urandom(4)
         assert len(data) < 126
-        self.s.sendall(bytes([0x82, len(data) | 0x80]) + mask +
-                       bytes(v ^ mask[i % 4] for i, v in enumerate(data)))
+        self._send_frame(0x82, data)
     def recv(self):
         first, second = self.reader.read(2)
         opcode = first & 0x0F
@@ -231,6 +235,205 @@ def scenario_reconnect_and_outage(port):
             except OSError:
                 pass
 
+def scenario_replay_and_fake_target(port):
+    """重放已消费 seq 并改变指令必须被拒；未侦测敌人时伪造 target_id 不得成为免费雷达。"""
+    check_deadline()
+    a = Client(port)
+    b = Client(port)
+    try:
+        a.send({"type": "join", "room": "replay-fake", "name": "重放甲",
+                "hero": "lyra", "resume_token": None})
+        wa = a.until("welcome")
+        b.send({"type": "join", "room": "replay-fake", "name": "重放乙",
+                "hero": "guardian", "resume_token": None})
+        wb = b.until("welcome")
+        assert wa["team"] != wb["team"], (wa, wb)
+        a.send({"type": "ready", "seq": 1})
+        b.send({"type": "ready", "seq": 1})
+        a.until("frame", lambda p: p["data"]["phase"] == "fighting", timeout=8)
+        b.until("frame", lambda p: p["data"]["phase"] == "fighting", timeout=8)
+
+        # --- 重放：消费 seq=2 后，用同一个 seq 发送不同指令 ---
+        before = a.until("frame")["data"]["me"]["facing"]
+        a.send({"type": "rotate", "seq": 2, "steps": 1})
+        changed = a.until("frame", lambda p: p["data"]["me"]["facing"] != before,
+                          timeout=5)["data"]["me"]["facing"]
+        assert changed != before, (before, changed)
+        a.send({"type": "attack", "seq": 2})  # 同一 seq，换成攻击指令
+        err = None
+        end = time.monotonic() + 5
+        while time.monotonic() < end and err is None:
+            check_deadline()
+            packet = a.recv()
+            if packet.get("type") == "error":
+                err = packet
+        assert err and ("重复" in err["message"] or "过期" in err["message"]), err
+        assert a.until("frame", timeout=5)["data"]["me"]["facing"] == changed, \
+            "重放指令篡改了权威朝向状态"
+        print("PASS: 重放已消费 seq 并改变指令被拒绝，权威朝向状态未被篡改")
+
+        # --- 伪造目标：双方远距、未侦测敌人 ---
+        if wa["team"] == "blue":
+            attacker, victim, victim_id = a, b, wb["player_id"]
+        else:
+            attacker, victim, victim_id = b, a, wa["player_id"]
+        pre = attacker.until("frame")["data"]
+        assert pre["enemies"] == [], "前置条件失败：已提前侦测到敌人"
+        victim_hp = victim.until("frame")["data"]["me"]["hp"]
+        attacker.send({"type": "attack", "seq": 3, "target_id": victim_id})
+        miss = attacker.until("event", lambda p: p["data"]["cue"] == "miss",
+                              timeout=5)
+        assert "锁定目标不在合法攻击范围" in miss["data"]["text"], miss
+        seen = attacker.until("frame")["data"]
+        assert all(e["id"] != victim_id for e in seen["enemies"]), \
+            "伪造 target_id 泄漏了敌人坐标（免费雷达）"
+        assert victim.until("frame")["data"]["me"]["hp"] == victim_hp, \
+            "伪造 target_id 改变了目标的权威血量"
+        print("PASS: 伪造 target_id 被判 miss，无免费雷达且目标权威血量不变")
+    finally:
+        for client in (a, b):
+            try:
+                client.close()
+            except OSError:
+                pass
+
+
+def scenario_adversarial_frames(port):
+    """malformed JSON / Binary 帧突发被拒绝或限流，且服务不崩溃。"""
+    check_deadline()
+    # 1) malformed JSON 突发：解析失败必须被明确拒绝。
+    bad = Client(port)
+    try:
+        bad.send({"type": "join", "room": "malformed-json", "name": "畸形帧",
+                  "hero": "lyra", "resume_token": None})
+        bad.until("welcome")
+        for _ in range(30):  # 突发：截断的非法 JSON
+            bad.send_text('{"type": "scan", "seq": ')
+        rejected = False
+        end = time.monotonic() + 6
+        while time.monotonic() < end and not rejected:
+            check_deadline()
+            packet = bad.recv()
+            if (packet.get("type") == "error" and
+                    "解析失败" in packet.get("message", "")):
+                rejected = True
+        assert rejected, "malformed JSON 突发未被服务器拒绝"
+        print("PASS: malformed JSON 突发被服务器明确拒绝")
+    finally:
+        try:
+            bad.close()
+        except OSError:
+            pass
+
+    # 2) Binary 帧突发：超过每连接 24/s 预算，必须触发限流/拒绝。
+    flood = Client(port)
+    try:
+        flood.send({"type": "join", "room": "binary-flood", "name": "二进制洪泛",
+                    "hero": "guardian", "resume_token": None})
+        flood.until("welcome")
+        for _ in range(30):
+            flood.send_binary(b'\x01\x02\x03')
+        limited = False
+        end = time.monotonic() + 6
+        while time.monotonic() < end and not limited:
+            check_deadline()
+            try:
+                packet = flood.recv()
+            except (ConnectionError, OSError):
+                limited = True  # 过量滥用直接断链，同样是拒绝
+                break
+            if (packet.get("type") == "error" and
+                    "频率过高" in packet.get("message", "")):
+                limited = True
+        assert limited, "Binary 帧突发绕过了每连接限流"
+        print("PASS: Binary 帧突发触发限流/拒绝")
+    finally:
+        try:
+            flood.close()
+        except OSError:
+            pass
+
+    # 3) 攻击后服务仍健康：/health 正常且新客户端可加入。
+    health = json.load(urllib.request.urlopen(
+        "http://127.0.0.1:%d/health" % port, timeout=5))
+    assert health["status"] == "ok", health
+    probe = Client(port)
+    try:
+        probe.send({"type": "join", "room": "flood-probe", "name": "存活探针",
+                    "hero": "lyra", "resume_token": None})
+        probe.until("welcome", timeout=5)
+        print("PASS: 帧突发后服务健康且新连接可正常加入")
+    finally:
+        probe.close()
+
+
+def scenario_full_match_to_settlement(port):
+    """六客户端 quick 房间完整开局，执行动作后经服务器 90s 全队弃权规则产生胜负/结算。"""
+    check_deadline()
+    clients = [Client(port) for _ in range(6)]
+    seats = []
+    try:
+        for index, client in enumerate(clients):
+            hero = "lyra" if index % 2 == 0 else "guardian"
+            client.send({"type": "join", "room": "quick",
+                         "name": "结算%d" % index, "hero": hero,
+                         "resume_token": None})
+            w = client.until("welcome")
+            seats.append({"client": client, "id": w["player_id"],
+                          "team": w["team"]})
+        assert len({s["team"] for s in seats}) == 2, seats
+        assert sorted(s["team"] for s in seats) == ["blue"]*3 + ["red"]*3
+        for s in seats:
+            s["client"].send({"type": "ready", "seq": 1})
+        for s in seats:
+            s["client"].until("frame", lambda p: p["data"]["phase"] == "fighting",
+                              timeout=8)
+        # 执行真实动作：全员转向 + 一次声呐探测，确认权威状态推进。
+        for s in seats:
+            s["client"].send({"type": "rotate", "seq": 2, "steps": 1})
+        seats[0]["client"].send({"type": "scan", "seq": 3})
+        seats[0]["client"].until("echoes", timeout=5)
+        started = seats[0]["client"].until("frame",
+            lambda p: p["data"]["tick"] >= 10, timeout=5)
+        assert started["data"]["phase"] == "fighting"
+        print("PASS: 六客户端 quick 房间 ready 开局并执行真实动作")
+
+        # 服务器既有规则加速：蓝队全部断线、红队保持在线，等待 90s 全队弃权结算。
+        blues = [s for s in seats if s["team"] == "blue"]
+        reds = [s for s in seats if s["team"] == "red"]
+        for s in blues:
+            s["client"].close()
+        still = reds[0]["client"].until("frame", timeout=5)
+        assert still["data"]["phase"] == "fighting", "短暂断线不应立即结算"
+        settled = None
+        end = time.monotonic() + 110
+        while time.monotonic() < end:
+            check_deadline()
+            frame = reds[0]["client"].until("frame", timeout=6)
+            if frame["data"]["phase"] == "finished":
+                settled = frame
+                break
+        assert settled is not None, "全队断线 90s 后未产生结算"
+        data = settled["data"]
+        assert data["finish_reason"] == "forfeit", data
+        assert data["winner"] == "red", data
+        assert data["scoreboard"], "结算缺少 scoreboard"
+        assert all({"id", "name", "team", "hero", "kills", "deaths"} <= set(row)
+                   for row in data["scoreboard"]), data["scoreboard"]
+        for s in reds[1:]:
+            sf = s["client"].until("frame",
+                lambda p: p["data"]["phase"] == "finished", timeout=8)
+            assert sf["data"]["winner"] == "red" and \
+                   sf["data"]["finish_reason"] == "forfeit", sf
+        print("PASS: 六客户端完整对局产生 winner=red、finish_reason=forfeit 与结算字段")
+    finally:
+        for client in clients:
+            try:
+                client.close()
+            except OSError:
+                pass
+
+
 def main(port):
     global _DEADLINE
     _DEADLINE = time.monotonic() + DEADLINE_SECONDS
@@ -383,6 +586,10 @@ def main(port):
         finally:
             binary.close()
         print("PASS: rejected-sequence replay, invalid-protocol throttling, reconnect and 6-player match")
+        # WBS-26: 对抗式 E2E —— 重放、伪造目标、畸形帧突发、完整对局结算。
+        scenario_replay_and_fake_target(port)
+        scenario_adversarial_frames(port)
+        scenario_full_match_to_settlement(port)
         print("PASS: WebSocket handshake, teams, ready, battle, sonar, replay rejection, reconnect")
     finally:
         try:
