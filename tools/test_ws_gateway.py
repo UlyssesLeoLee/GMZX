@@ -11,6 +11,15 @@ import struct
 import time
 import urllib.request
 
+# Hard self-imposed budget: the CI step wraps this script in `timeout 45s`,
+# so fail loudly well before that instead of silently skipping any scenario.
+DEADLINE_SECONDS = 30
+_DEADLINE = None
+
+def check_deadline():
+    if _DEADLINE is not None and time.monotonic() >= _DEADLINE:
+        raise TimeoutError("E2E 总时限 %ds 已耗尽：明确失败，不跳过" % DEADLINE_SECONDS)
+
 class Client:
     def __init__(self, port: int):
         self.s = socket.create_connection(("127.0.0.1", port), timeout=5)
@@ -76,8 +85,12 @@ class Client:
             return {}
         return json.loads(body)
     def until(self, typ: str, cond=lambda p: True, timeout=7):
+        check_deadline()
+        if _DEADLINE is not None:
+            timeout = min(timeout, max(0.05, _DEADLINE - time.monotonic()))
         end = time.monotonic() + timeout
         while time.monotonic() < end:
+            check_deadline()
             packet = self.recv()
             if packet.get("type") == "error":
                 raise AssertionError("unexpected server error: " + str(packet))
@@ -92,7 +105,135 @@ class Client:
         self.reader.close()
         self.s.close()
 
+def resume_client(port, seat, name, hero):
+    """用服务器在 welcome 中签发的令牌，在同一房间恢复原 player_id。"""
+    check_deadline()
+    client = Client(port)
+    client.send({"type": "join", "room": seat["room"], "name": name,
+                 "hero": hero, "resume_token": seat["token"]})
+    w = client.until("welcome")
+    assert w["player_id"] == seat["id"], w
+    assert w["resume_token"] == seat["token"], w
+    assert w["team"] == seat["team"] and w["slot"] == seat["slot"], w
+    assert w["room"] == seat["room"], w
+    return client, w
+
+def scenario_reconnect_and_outage(port):
+    """六客户端真实开局；单人断线重连；短暂全队断线不触发立即弃权。"""
+    check_deadline()
+    clients = [Client(port) for _ in range(6)]
+    seats = []
+    try:
+        for index, client in enumerate(clients):
+            hero = "lyra" if index % 2 == 0 else "guardian"
+            name = "重连测试%d" % index
+            client.send({"type": "join", "room": "quick", "name": name,
+                         "hero": hero, "resume_token": None})
+            w = client.until("welcome")
+            seats.append({"index": index, "id": w["player_id"],
+                          "token": w["resume_token"], "room": w["room"],
+                          "team": w["team"], "slot": w["slot"],
+                          "client": client, "name": name, "hero": hero})
+        assert len({s["room"] for s in seats}) == 1, seats
+        assert sorted(s["team"] for s in seats) == ["blue"]*3+["red"]*3
+        for seat in seats:
+            seat["client"].send({"type": "ready", "seq": 1})
+        for seat in seats:
+            seat["client"].until("frame", lambda p: p["data"]["phase"] == "fighting")
+        print("PASS: 六客户端快速房间开局，3v3 全员准备后进入战斗")
+
+        victim, peer = seats[0], seats[1]
+        # 敌方英雄真实坐标只从敌方自己的权威帧采集，用于隐藏信息交叉校验。
+        enemy_positions = {}
+        for seat in seats:
+            if seat["team"] != "red":
+                continue
+            me = seat["client"].until("frame")["data"]["me"]
+            enemy_positions[me["id"]] = (me["pos"]["x"], me["pos"]["y"])
+        old_facing = victim["client"].until("frame")["data"]["me"]["facing"]
+        base_tick = peer["client"].until("frame")["data"]["tick"]
+        victim["client"].close()
+        time.sleep(.4)
+        # 断线期间其他客户端仍收到权威帧，在线人数降为 5。
+        observed = []
+        end = time.monotonic() + 5
+        while time.monotonic() < end:
+            check_deadline()
+            frame = peer["client"].until("frame", timeout=2)
+            observed.append(frame)
+            if (frame["data"]["players_connected"] == 5 and
+                    frame["data"]["tick"] >= base_tick + 10):
+                break
+        offline = [f for f in observed if f["data"]["players_connected"] == 5]
+        assert offline, observed[-1]
+        assert offline[-1]["data"]["tick"] >= base_tick + 10, offline[-1]
+        assert all(f["data"]["phase"] == "fighting" for f in offline)
+        print("PASS: 对局中断线，其余客户端持续收到 5 人在线的权威帧")
+
+        revived, welcome = resume_client(port, victim, victim["name"], victim["hero"])
+        seats[0]["client"] = revived
+        clients[0] = revived
+        snap = revived.until("frame")
+        assert snap["data"]["me"]["id"] == victim["id"]
+        assert snap["data"]["enemies"] == [], snap["data"]["enemies"]
+        for seen in snap["data"]["enemies"]:
+            assert seen["id"] not in enemy_positions
+            assert (seen["pos"]["x"], seen["pos"]["y"]) not in set(enemy_positions.values())
+        # 恢复后指令仍被接受，并反映在自己的权威状态帧上。
+        revived.send({"type": "rotate", "seq": welcome["last_seq"] + 1, "steps": 1})
+        moved = revived.until("frame",
+            lambda p: p["data"]["me"]["facing"] != old_facing, timeout=5)
+        assert moved["data"]["me"]["id"] == victim["id"]
+        peer["client"].until("frame",
+            lambda p: p["data"]["players_connected"] == 6, timeout=5)
+        print("PASS: 同房间同令牌恢复身份，指令生效，快照无未侦测敌军坐标")
+
+        # 有对手在线时，蓝队短暂全队断线不得立即结束比赛。
+        blues = [s for s in seats if s["team"] == "blue"]
+        reds = [s for s in seats if s["team"] == "red"]
+        for seat in blues:
+            seat["client"].close()
+        time.sleep(.4)
+        base = reds[0]["client"].until("frame")["data"]["tick"]
+        outage = []
+        end = time.monotonic() + 4
+        while time.monotonic() < end:
+            check_deadline()
+            frame = reds[0]["client"].until("frame", timeout=2)
+            outage.append(frame)
+            if (frame["data"]["players_connected"] == 3 and
+                    frame["data"]["tick"] >= base + 20):
+                break
+        offline = [f for f in outage if f["data"]["players_connected"] == 3]
+        assert offline, outage[-1]
+        assert offline[-1]["data"]["tick"] >= base + 20, offline[-1]
+        assert all(f["data"]["phase"] == "fighting" and
+                   f["data"]["finish_reason"] is None for f in offline), offline[-1]
+        for seat in reds[1:]:
+            frame = seat["client"].until("frame", timeout=2)
+            assert frame["data"]["phase"] == "fighting"
+            assert frame["data"]["finish_reason"] is None
+        print("PASS: 对手在线时蓝队短暂全队断线未立即结束比赛"
+              "（90s 全队弃权由 Rust UT disconnected_entire_team_forfeits_after_90_seconds_not_before 覆盖）")
+
+        for seat in blues:
+            resumed, _ = resume_client(port, seat, seat["name"], seat["hero"])
+            seats[seat["index"]]["client"] = resumed
+            clients[seat["index"]] = resumed
+        reds[0]["client"].until("frame",
+            lambda p: p["data"]["players_connected"] == 6, timeout=5)
+        assert reds[0]["client"].until("frame")["data"]["phase"] == "fighting"
+        print("PASS: 全队恢复后比赛继续，6 人在线")
+    finally:
+        for client in clients:
+            try:
+                client.close()
+            except OSError:
+                pass
+
 def main(port):
+    global _DEADLINE
+    _DEADLINE = time.monotonic() + DEADLINE_SECONDS
     health = json.load(urllib.request.urlopen(
         "http://127.0.0.1:%d/health" % port, timeout=5))
     assert health["status"] == "ok"
@@ -124,6 +265,7 @@ def main(port):
         a.send({"type": "attack", "seq": 5})
         err = None
         for _ in range(8):
+            check_deadline()
             p = a.recv()
             if p.get("type") == "error":
                 err = p
@@ -173,6 +315,8 @@ def main(port):
                     client.close()
                 except OSError:
                     pass
+        # WBS-07: real cross-client disconnect / resume / bounded team outage.
+        scenario_reconnect_and_outage(port)
         # Solo practice is a real 3v3 with five deterministic server AI seats.
         practice=Client(port)
         try:
@@ -213,6 +357,7 @@ def main(port):
                 malicious.send({"type":"__not_a_valid_command__","seq":i+1})
             throttled=False
             for _ in range(60):
+                check_deadline()
                 message=malicious.recv()
                 if message.get("type")=="error" and "频率过高" in message.get("message",""):
                     throttled=True
@@ -229,6 +374,7 @@ def main(port):
                 binary.send_binary(b'abuse')
             limited=False
             for _ in range(45):
+                check_deadline()
                 message=binary.recv()
                 if message.get("type")=="error" and "频率过高" in message.get("message",""):
                     limited=True
