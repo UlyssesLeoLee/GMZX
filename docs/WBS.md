@@ -150,4 +150,5 @@
 - 客户端：`utils/net.js` 支持 `cloudrun` / `wss` 双传输并复用同一 `attach(socketTask)`；`app.js` 初始化 `wx.cloud`；大厅新增连接方式切换与 env/service/path 配置；对局页透传云托管参数。协议不变（join / seq / last_seq / resume_token / 12 条每秒限流）。
 - 新增 `docs/cloudrun_deployment.md`（控制台部署步骤、备案口径、参数映射、未闭环项）与 `tools/test_cloudrun_deploy.py`（7 项静态一致性护栏）；`docs/wechat_minigame.md` 与 WBS H 阶段同步更新，WBS-31 标为回退主线。
 - 本地验证：Python unittest **68 项通过**（含 7 项云托管护栏）、`node --check` 全部 JS 通过、Rust 测试 **46 项通过**（lib 41 + bin 5）、Clippy `-D warnings` 通过、52 条 WAV 校验通过。
+- CI 修复：run `50463222651` 的 audio 作业因 `minigame/node_modules` 被忽略、`test_minigame_project.py` 两项依赖断言失败；`.github/workflows/ci.yml` 增加 `npm ci --prefix minigame`。run `50470027457` 复核：audio / rust / flutter / widget-tests / android **五项全绿**。
 - 未执行：微信云托管控制台创建环境 / 新建版本 / 分配流量、真机 `connectContainer` 联调、六客户端真实对战、正式上架前小程序 APP 备案。云端部署需真实 AppID 与环境 ID，不能由本地静态护栏替代。
