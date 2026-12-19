@@ -769,6 +769,34 @@ impl Arena {
         }
         self.broadcast(Event::new("wave","双线新兵抵达",2));
     }
+    /// Nearest enemy objective a bot may legally attack using only public
+    /// state: enemy towers and vulnerable cores are always public; creeps are
+    /// considered only when scanned or within passive-contact range. No hidden
+    /// hero coordinate is ever consulted when picking a push destination.
+    fn push_objective(&self, id:u64, lane:usize)->Option<Point>{
+        let me=self.players.get(&id)?;
+        let team=me.team_idx();
+        self.units.values().filter(|u|{
+            if u.hp<=0 || u.team_idx()==team {return false;}
+            match u.kind.as_str(){
+                "core"=>self.vulnerable_core(team),
+                "creep"=>{
+                    let ahead=if team==0 {u.pos.x>=me.pos.x}else{u.pos.x<=me.pos.x};
+                    u.lane==lane && ahead && (me.pos.distance(u.pos)<=1.1 ||
+                        self.known_units.get(&(id,u.id)).is_some_and(|e|*e>=self.tick))
+                }
+                _=>u.lane==lane, // towers are public to both teams
+            }
+        })
+        .min_by(|a,b| a.pos.distance(me.pos).total_cmp(&b.pos.distance(me.pos)))
+        .map(|u|u.pos)
+    }
+    /// Own core damage is public to the team; detecting a threat needs no
+    /// hidden enemy information.
+    fn base_threatened(&self, team:usize)->bool {
+        self.units.values().any(|u|u.kind=="core" && u.team_idx()==team &&
+            u.hp<u.max_hp)
+    }
     /// Shared rule engine, not a separate mock client. AI attacks are gated by
     /// the same scan memory, LOS, cooldown and attack commands as a human.
     fn step_practice_bots(&mut self){
@@ -809,17 +837,30 @@ impl Arena {
                 let _=self.command(id,current.seq+1,Command::Attack);
                 continue;
             }
-            // The agent only paths along lanes; no hidden hero position is
-            // consulted when selecting a destination or tuning its direction.
-            let lane=if current.slot==0{0}else{1};
-            let lane_y=if lane==0{3.0}else{9.0};
-            let aim=self.units.values().filter(|u|u.hp>0 &&
-                u.team!=current.team && u.lane==lane &&
-                u.kind.starts_with("tower")).min_by(|a,b|
-                    a.pos.distance(current.pos).total_cmp(&b.pos.distance(current.pos)))
-                .map(|u|u.pos).unwrap_or_else(||
-                    Point{x:if current.team=="blue"{18.6}else{1.4},y:lane_y});
-            let destination=if (current.pos.y-lane_y).abs()>0.25{
+            // Reaching here means no perceived enemy was attackable this tick.
+            // Deterministic split: slots alternate lanes; the third slot holds
+            // a small offset so same-lane bots never stack on one tile. Only
+            // public units and scan memory drive the push destination.
+            let lane=current.slot%2;
+            let lane_y=(if lane==0{3.0}else{9.0})+
+                (if current.slot>=2{0.6}else{0.0});
+            // When the public core state shows a threat, the lowest-id living
+            // bot on that team peels back while the others keep pushing.
+            let designated=self.players.values()
+                .filter(|p|p.bot && p.team==current.team && p.alive())
+                .map(|p|p.id).min()==Some(id);
+            let defending=designated && self.base_threatened(current.team_idx());
+            let aim=if defending {
+                self.units.values().find(|u|u.kind=="core" && u.team==current.team)
+                    .map(|u|u.pos).unwrap_or(Point{
+                        x:if current.team=="blue"{1.0}else{19.0},y:6.0})
+            }else{
+                self.push_objective(id,lane).unwrap_or(Point{
+                    x:if current.team=="blue"{18.6}else{1.4},y:lane_y})
+            };
+            let destination=if defending{
+                aim
+            }else if (current.pos.y-lane_y).abs()>0.25{
                 Point{x:current.pos.x,y:lane_y}
             }else if current.pos.distance(aim)>2.4{
                 aim
@@ -1411,6 +1452,62 @@ mod tests {
             "bots should actually damage at least one tower, not just walk");
         assert!(matches!(a.finish_reason.as_deref(),
             Some("core")|Some("timeout")));
+    }
+
+    fn practice()->Arena{
+        let mut a=Arena::new();
+        a.join(1,"真人".into(),"lyra","human".into()).unwrap();
+        a.add_practice_bots().unwrap();
+        a.command(1,1,Command::Ready).unwrap();
+        a
+    }
+
+    #[test]
+    fn practice_bots_split_across_both_lanes(){
+        let mut a=practice();
+        for _ in 0..200 {a.step();}
+        let bots:Vec<&Player>=a.players.values().filter(|p|p.bot).collect();
+        let day=bots.iter().filter(|p|p.pos.y<6.0).count();
+        let moon=bots.iter().filter(|p|p.pos.y>=6.0).count();
+        assert!(day>0 && moon>0,
+            "bots must spread across both lanes, day={day} moon={moon}");
+        let mut tiles:Vec<(i64,i64)>=bots.iter().map(|p|
+            ((p.pos.x*10.0).round() as i64,(p.pos.y*10.0).round() as i64)).collect();
+        tiles.sort_unstable();
+        assert!(tiles.windows(2).all(|w|w[0]!=w[1]),
+            "same-lane bots must not stack on one tile: {tiles:?}");
+    }
+
+    #[test]
+    fn practice_bots_push_nearest_public_objective(){
+        let mut a=practice();
+        let bot=1_000_000_000u64; // red slot 0 -> day lane
+        a.players.get_mut(&bot).unwrap().pos=Point{x:8.0,y:3.0};
+        let lane=a.players.get(&bot).unwrap().slot%2;
+        let objective=a.push_objective(bot,lane).expect("public objective exists");
+        assert!((objective.x-4.3).abs()<0.001 && (objective.y-3.0).abs()<0.001,
+            "nearest day-lane tower should be the push target, got {objective:?}");
+        // Hidden enemy heroes must not redirect the push destination.
+        a.players.get_mut(&1).unwrap().pos=Point{x:8.1,y:3.0};
+        let after=a.push_objective(bot,lane).expect("public objective exists");
+        assert_eq!(after,objective);
+    }
+
+    #[test]
+    fn practice_bot_defends_threatened_base(){
+        let mut a=practice();
+        let core=a.units.values().find(|u|u.kind=="core" && u.team=="blue")
+            .unwrap().id;
+        a.units.get_mut(&core).unwrap().hp=300; // public own-core damage
+        let defender=1_000_000_001u64; // lowest-id blue bot
+        let before=a.players.get(&defender).unwrap().pos;
+        for _ in 0..200 {a.step();}
+        let after=a.players.get(&defender).unwrap().pos;
+        assert!(after.x<before.x-0.5,
+            "defender should move toward own core (x=1.0), {before:?} -> {after:?}");
+        let pusher=1_000_000_003u64; // other blue bot keeps pushing
+        assert!(a.players.get(&pusher).unwrap().pos.x>after.x,
+            "non-defending bot should keep advancing down the lane");
     }
 
 }
