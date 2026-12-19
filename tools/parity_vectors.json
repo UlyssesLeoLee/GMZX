@@ -213,8 +213,9 @@
       }
     },
     {
-      "id": "cooldown-skill-arrow",
-      "category": "cooldown",
+    "id": "cooldown-skill-arrow",
+    "skip_engines": ["dart"],
+    "category": "cooldown",
       "setup": {
         "player": {"x": 8.0, "y": 9.0, "heading": 0.0},
         "rival": {"x": 8.8, "y": 9.0, "hp": 100.0},

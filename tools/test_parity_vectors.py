@@ -65,6 +65,16 @@ class ParityVectorContract(unittest.TestCase):
             "cooldown-attack", "economy-buy-blade",
         }))
 
+    def test_engine_skips_are_declared(self) -> None:
+        for v in self.vectors:
+            if "skip_engines" not in v:
+                continue
+            skips = v["skip_engines"]
+            self.assertIsInstance(skips, list)
+            self.assertTrue(skips, f"{v['id']}: empty skip_engines")
+            self.assertTrue(set(skips).issubset({"dart", "rust"}))
+            self.assertEqual(len(skips), len(set(skips)))
+
     def test_setup_fields_and_ranges(self) -> None:
         for v in self.vectors:
             setup = v["setup"]

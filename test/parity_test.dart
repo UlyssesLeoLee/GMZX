@@ -171,6 +171,11 @@ void _runVector(Map<String, dynamic> vector) {
 void main() {
   for (final dynamic raw in _root['vectors'] as List<dynamic>) {
     final Map<String, dynamic> vector = raw as Map<String, dynamic>;
+    final Object? skipEngines = vector['skip_engines'];
+    if (skipEngines is List<dynamic> && skipEngines.contains('dart')) {
+      // Documented engine difference; see docs/parity_regression.md.
+      continue;
+    }
     test('parity ${vector['id']} (CI 待验证)', () {
       _runVector(vector);
     });

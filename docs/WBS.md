@@ -120,3 +120,4 @@
 - WBS-10：新增 `tools/economy_sim.py` + 8 项测试 + `docs/economy_balance.md`，按文档公式复跑金币/等级/DPS/减伤/声呐曲线；结论仅为公式自洽示例，不构成真实平衡验证。
 - CI 回归修复：run `50443072289` 的 rust 作业在「Real two-player WebSocket integration」步骤因 `timeout 45s` 退出码 124 失败——WBS-26 新增对抗场景实际耗时约 99s。已将 CI 该步骤超时提高到 `180s`，与脚本 170s 硬上限对齐。
 - 本批分支均 rebase 到 dev 后合并；合并后本地验证：Python unittest 42 项通过；Rust 测试 44 项通过（lib 41 + bin 3）；Clippy `-D warnings` 通过。Dart/Flutter 新测试（parity_test.dart、audio_policy_test.dart）未在本地运行，依赖新 CI run 确认。
+- CI run `50448408981`：rust / flutter / audio / android 通过，widget-tests 因 `cooldown-skill-arrow` 向量失败——Dart rival 自主位移使第三次施法目标脱离感知，Rust 双人玩家语义仍接受。已给该向量加 `skip_engines: ["dart"]`，Dart 驱动跳过并在 `docs/parity_regression.md` 记录差异；Python 契约测试更新后 43 项通过。需新 CI run 复核。

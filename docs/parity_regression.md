@@ -44,6 +44,9 @@
    与严格 `x<4.4`，不纳入比较（向量使用 x=2.6）。
 7. **对手 AI 不同**：`GameWorld.tick` 中 rival 会自主移动/攻击；双人 `Arena` 中的玩家 2
    不由 AI 驱动。向量固定位置/血量，只断言玩家侧结果，不比较玩家承伤。
+   `cooldown-skill-arrow` 在 4 秒 tick 期间受 rival 自主位移影响，Dart 侧第三次施法可能因
+   目标脱离感知而失败，Rust 侧按双人玩家语义仍可接受；该向量通过 `skip_engines: ["dart"]`
+   在 Dart 驱动中跳过，不伪称两侧一致。
 
 ## 验证状态
 
@@ -52,4 +55,5 @@
   含 2 项新增 parity 测试）、
   `cargo clippy --manifest-path server/Cargo.toml --all-targets -- -D warnings`（通过）。
 - Dart/Flutter：本机未安装 SDK，`test/parity_test.dart` 标注「CI 待验证」，由 CI 的
-  `flutter test` 执行；未声称本地通过。
+  `flutter test` 执行。首次 CI run `50448408981` 在 `cooldown-skill-arrow` 暴露上述
+  rival 自主位移差异；已按差异声明在 Dart 驱动跳过该向量，需新 CI run 复核，未声称本地通过。
