@@ -10,7 +10,7 @@ class CatalogTest(unittest.TestCase):
     def test_catalog_is_unique_and_complete(self):
         ids = [c['id'] for c in catalog]
         self.assertEqual(len(ids), len(set(ids)))
-        self.assertGreaterEqual(len(ids), 45)
+        self.assertEqual(len(ids), 52, "catalog must contain exactly 52 original cues")
         for cue in catalog:
             self.assertGreater(cue['seconds'], .05)
             self.assertIn(cue['style'], {

@@ -1,7 +1,7 @@
 name: ECHO FRONT - build, test and package
 on:
   push:
-    branches: [main, "feat/**"]
+    branches: [main, dev, "feat/**", "audit/**"]
   pull_request:
   workflow_dispatch:
 concurrency:

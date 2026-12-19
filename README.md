@@ -54,7 +54,7 @@ The gateway is guest-only for local playtests: no accounts, production matchmaki
 - Sonic pulse scans the forward 120-degree cone, with raycast occlusion. A unit behind stone is not revealed. Delay represents virtual game distance; stereo pan conveys bearing, with semantic text fallback.
 - Move, strafe, rotate, attack, three skills, report status, capture altar, push towers, destroy enemy core; death/respawn.
 - Large labeled Flutter controls, keyboard fallback, on-demand spoken status, haptics and high contrast top-down map. Enemy locations only show after a valid acoustic detection.
-- 51 **original deterministic sounds**, individually generated as PCM WAV with a verified manifest and hashes. No unknown third-party audio clips.
+- 52 **original deterministic sounds** (51 v0.2 cues plus the v0.6 wall-edge diffraction cue), individually generated as PCM WAV with a verified manifest and hashes. No unknown third-party audio clips.
 - CI checks audio, Dart logic and widget tests; packages Android debug APK and web build as downloadable Actions artifacts.
 
 ### Build locally
@@ -92,4 +92,4 @@ In online mode W/S toggle forward/back movement, A/D toggle strafe; press again 
 
 ### Important scope disclosure
 
-This is a working **offline prototype and self-hosted guest 1v1–3v3 online playtest**, not a released commercial live service. Persistent accounts, MMR matchmaking, voice chat, security operations, production audio mastering, iOS signing and blind-player usability validation remain explicit follow-on gates. Audio assets are complete for the 51 defined v0.2 sound events, not for hypothetical future heroes or modes. No playable build is claimed until the CI artifacts actually pass.
+This is a working **offline prototype and self-hosted guest 1v1–3v3 online playtest**, not a released commercial live service. Persistent accounts, MMR matchmaking, voice chat, security operations, production audio mastering, iOS signing and blind-player usability validation remain explicit follow-on gates. Audio assets are complete for the 51 defined v0.2 sound events plus the v0.6 diffraction cue (52 original assets), not for hypothetical future heroes or modes. No playable build is claimed until the CI artifacts actually pass.
