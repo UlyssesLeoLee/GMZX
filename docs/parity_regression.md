@@ -56,4 +56,5 @@
   `cargo clippy --manifest-path server/Cargo.toml --all-targets -- -D warnings`（通过）。
 - Dart/Flutter：本机未安装 SDK，`test/parity_test.dart` 标注「CI 待验证」，由 CI 的
   `flutter test` 执行。首次 CI run `50448408981` 在 `cooldown-skill-arrow` 暴露上述
-  rival 自主位移差异；已按差异声明在 Dart 驱动跳过该向量，需新 CI run 复核，未声称本地通过。
+  rival 自主位移差异；已按差异声明在 Dart 驱动跳过该向量。CI run `50449179691`
+  复核五项全绿（含 widget-tests），本机仍未声称本地 Dart 测试通过。

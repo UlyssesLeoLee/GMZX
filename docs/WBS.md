@@ -21,7 +21,7 @@
 | WBS-05 | 双引擎规则对等回归 | 同一组输入下 Flutter `GameWorld` 与 Rust `Arena` 的移动、遮挡、冷却、经济结果一致；CI 自动执行 | P1 | WBS-04 | 完成（19 条共享向量；已知差异文档化；Dart 侧待 CI 验证） |
 | WBS-06 | 权威网关延迟与容量基准 | 6 客户端真实 WebSocket 压测；记录输入往返 P50/P95，验证 NFR-07（P95<180ms）或明确不达标 | P1 | WBS-04 | 完成（localhost 基准；非公网证明） |
 | WBS-07 | 断线 / 重连 / 弃权跨客户端 E2E | 真实多客户端覆盖 90s 全队断线弃权、重连取消倒计时、座位回收 | P1 | WBS-06 | 完成（短暂断线/恢复 E2E；90s 弃权由 Rust UT 覆盖） |
-| WBS-08 | `dev` 完整 CI 绿灯 | audio / rust / flutter / widget-tests / android 全部成功并归档 APK、Web、Server 构件 | P0 | WBS-02 | 完成（CI run `50441321314` 五项全绿） |
+| WBS-08 | `dev` 完整 CI 绿灯 | audio / rust / flutter / widget-tests / android 全部成功并归档 APK、Web、Server 构件 | P0 | WBS-02 | 完成（CI run `50449179691` 五项全绿） |
 
 ## C. 玩法与 AI（V0.7 候选）
 
@@ -120,4 +120,4 @@
 - WBS-10：新增 `tools/economy_sim.py` + 8 项测试 + `docs/economy_balance.md`，按文档公式复跑金币/等级/DPS/减伤/声呐曲线；结论仅为公式自洽示例，不构成真实平衡验证。
 - CI 回归修复：run `50443072289` 的 rust 作业在「Real two-player WebSocket integration」步骤因 `timeout 45s` 退出码 124 失败——WBS-26 新增对抗场景实际耗时约 99s。已将 CI 该步骤超时提高到 `180s`，与脚本 170s 硬上限对齐。
 - 本批分支均 rebase 到 dev 后合并；合并后本地验证：Python unittest 42 项通过；Rust 测试 44 项通过（lib 41 + bin 3）；Clippy `-D warnings` 通过。Dart/Flutter 新测试（parity_test.dart、audio_policy_test.dart）未在本地运行，依赖新 CI run 确认。
-- CI run `50448408981`：rust / flutter / audio / android 通过，widget-tests 因 `cooldown-skill-arrow` 向量失败——Dart rival 自主位移使第三次施法目标脱离感知，Rust 双人玩家语义仍接受。已给该向量加 `skip_engines: ["dart"]`，Dart 驱动跳过并在 `docs/parity_regression.md` 记录差异；Python 契约测试更新后 43 项通过。需新 CI run 复核。
+- CI run `50448408981`：rust / flutter / audio / android 通过，widget-tests 因 `cooldown-skill-arrow` 向量失败——Dart rival 自主位移使第三次施法目标脱离感知，Rust 双人玩家语义仍接受。已给该向量加 `skip_engines: ["dart"]`，Dart 驱动跳过并在 `docs/parity_regression.md` 记录差异；Python 契约测试更新后 43 项通过。CI run `50449179691` 复核：audio / rust / flutter / widget-tests / android 五项全绿。
