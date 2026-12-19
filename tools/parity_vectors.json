@@ -1,0 +1,365 @@
+{
+  "schema_version": 1,
+  "title": "Shared deterministic parity vectors for Flutter GameWorld and Rust Arena",
+  "notes": [
+    "Single source of truth for WBS-05. Rust embeds this file with include_str!; Dart reads it at runtime from tools/parity_vectors.json.",
+    "Angles are radians in setup/expected.player.heading and degrees in expected.echoes[].angle_deg.",
+    "Dart tick steps use dt=0.05; Rust steps use one authoritative 20 Hz tick. Both make 0.05 s per tick.",
+    "Only semantics expressible on both sides are asserted; see docs/parity_regression.md for known differences."
+  ],
+  "tolerance": {
+    "position": 1e-9,
+    "heading": 1e-9,
+    "distance": 1e-6,
+    "angle_deg": 1e-6,
+    "delay_ms": 1
+  },
+  "vectors": [
+    {
+      "id": "move-forward",
+      "category": "movement",
+      "setup": {
+        "player": {"x": 5.0, "y": 9.0, "heading": 0.0},
+        "rival": {"x": 12.8, "y": 4.0, "hp": 145.0},
+        "gold": 0,
+        "bonus": 0
+      },
+      "steps": [
+        {"op": "move", "forward": 1, "strafe": 0}
+      ],
+      "expected": {
+        "player": {"x": 5.65, "y": 9.0, "heading": 0.0},
+        "blocked": false
+      }
+    },
+    {
+      "id": "move-strafe-right",
+      "category": "movement",
+      "setup": {
+        "player": {"x": 5.0, "y": 9.0, "heading": 0.0},
+        "rival": {"x": 12.8, "y": 4.0, "hp": 145.0},
+        "gold": 0,
+        "bonus": 0
+      },
+      "steps": [
+        {"op": "move", "forward": 0, "strafe": 1}
+      ],
+      "expected": {
+        "player": {"x": 5.0, "y": 9.65, "heading": 0.0},
+        "blocked": false
+      }
+    },
+    {
+      "id": "move-backward",
+      "category": "movement",
+      "setup": {
+        "player": {"x": 5.0, "y": 9.0, "heading": 0.0},
+        "rival": {"x": 12.8, "y": 4.0, "hp": 145.0},
+        "gold": 0,
+        "bonus": 0
+      },
+      "steps": [
+        {"op": "move", "forward": -1, "strafe": 0}
+      ],
+      "expected": {
+        "player": {"x": 4.35, "y": 9.0, "heading": 0.0},
+        "blocked": false
+      }
+    },
+    {
+      "id": "move-blocked-by-ridge",
+      "category": "movement",
+      "setup": {
+        "player": {"x": 8.0, "y": 6.0, "heading": 0.0},
+        "rival": {"x": 12.8, "y": 4.0, "hp": 145.0},
+        "gold": 0,
+        "bonus": 0
+      },
+      "steps": [
+        {"op": "move", "forward": 1, "strafe": 0}
+      ],
+      "expected": {
+        "player": {"x": 8.0, "y": 6.0, "heading": 0.0},
+        "blocked": true
+      }
+    },
+    {
+      "id": "move-blocked-by-boundary",
+      "category": "movement",
+      "setup": {
+        "player": {"x": 19.5, "y": 9.0, "heading": 0.0},
+        "rival": {"x": 12.8, "y": 4.0, "hp": 145.0},
+        "gold": 0,
+        "bonus": 0
+      },
+      "steps": [
+        {"op": "move", "forward": 1, "strafe": 0}
+      ],
+      "expected": {
+        "player": {"x": 19.5, "y": 9.0, "heading": 0.0},
+        "blocked": true
+      }
+    },
+    {
+      "id": "rotate-then-forward",
+      "category": "movement",
+      "setup": {
+        "player": {"x": 5.0, "y": 9.0, "heading": 0.0},
+        "rival": {"x": 12.8, "y": 4.0, "hp": 145.0},
+        "gold": 0,
+        "bonus": 0
+      },
+      "steps": [
+        {"op": "rotate", "steps": 1},
+        {"op": "move", "forward": 1, "strafe": 0}
+      ],
+      "expected": {
+        "player": {
+          "x": 5.562916512459885,
+          "y": 9.325,
+          "heading": 0.5235987755982988
+        },
+        "blocked": false
+      }
+    },
+    {
+      "id": "sonar-occluded-by-ridge",
+      "category": "sonar",
+      "setup": {
+        "player": {"x": 7.6, "y": 5.5, "heading": 0.0},
+        "rival": {"x": 10.0, "y": 5.5, "hp": 145.0},
+        "gold": 0,
+        "bonus": 0
+      },
+      "steps": [
+        {"op": "scan"}
+      ],
+      "expected": {
+        "echo_filter": "enemy",
+        "echoes": []
+      }
+    },
+    {
+      "id": "sonar-clear-line",
+      "category": "sonar",
+      "setup": {
+        "player": {"x": 8.0, "y": 9.0, "heading": 0.0},
+        "rival": {"x": 10.0, "y": 9.0, "hp": 145.0},
+        "gold": 0,
+        "bonus": 0
+      },
+      "steps": [
+        {"op": "scan"}
+      ],
+      "expected": {
+        "echo_filter": "enemy",
+        "echoes": [
+          {"kind": "enemy", "distance": 2.0, "angle_deg": 0.0, "delay_ms": 124}
+        ]
+      }
+    },
+    {
+      "id": "sonar-out-of-range",
+      "category": "sonar",
+      "setup": {
+        "player": {"x": 5.0, "y": 9.0, "heading": 0.0},
+        "rival": {"x": 15.0, "y": 9.0, "hp": 145.0},
+        "gold": 0,
+        "bonus": 0
+      },
+      "steps": [
+        {"op": "scan"}
+      ],
+      "expected": {
+        "echo_filter": "enemy",
+        "echoes": []
+      }
+    },
+    {
+      "id": "sonar-behind-listener",
+      "category": "sonar",
+      "setup": {
+        "player": {"x": 8.0, "y": 9.0, "heading": 0.0},
+        "rival": {"x": 5.0, "y": 9.0, "hp": 145.0},
+        "gold": 0,
+        "bonus": 0
+      },
+      "steps": [
+        {"op": "scan"}
+      ],
+      "expected": {
+        "echo_filter": "enemy",
+        "echoes": []
+      }
+    },
+    {
+      "id": "cooldown-attack",
+      "category": "cooldown",
+      "setup": {
+        "player": {"x": 8.0, "y": 9.0, "heading": 0.0},
+        "rival": {"x": 8.8, "y": 9.0, "hp": 100.0},
+        "gold": 0,
+        "bonus": 0
+      },
+      "steps": [
+        {"op": "attack"},
+        {"op": "attack"},
+        {"op": "tick", "ticks": 17, "dt": 0.05},
+        {"op": "attack"}
+      ],
+      "expected": {
+        "accepted": [true, false, true],
+        "rival_hp": 72.0
+      }
+    },
+    {
+      "id": "cooldown-skill-arrow",
+      "category": "cooldown",
+      "setup": {
+        "player": {"x": 8.0, "y": 9.0, "heading": 0.0},
+        "rival": {"x": 8.8, "y": 9.0, "hp": 100.0},
+        "gold": 0,
+        "bonus": 0
+      },
+      "steps": [
+        {"op": "cast", "slot": 1},
+        {"op": "cast", "slot": 1},
+        {"op": "tick", "ticks": 81, "dt": 0.05},
+        {"op": "cast", "slot": 1}
+      ],
+      "expected": {
+        "accepted": [true, false, true]
+      }
+    },
+    {
+      "id": "cooldown-skill-shield",
+      "category": "cooldown",
+      "setup": {
+        "player": {"x": 8.0, "y": 9.0, "heading": 0.0},
+        "rival": {"x": 8.8, "y": 9.0, "hp": 100.0},
+        "gold": 0,
+        "bonus": 0
+      },
+      "steps": [
+        {"op": "cast", "slot": 2},
+        {"op": "cast", "slot": 2},
+        {"op": "tick", "ticks": 201, "dt": 0.05},
+        {"op": "cast", "slot": 2}
+      ],
+      "expected": {
+        "accepted": [true, false, true]
+      }
+    },
+    {
+      "id": "cooldown-skill-storm",
+      "category": "cooldown",
+      "setup": {
+        "player": {"x": 8.0, "y": 9.0, "heading": 0.0},
+        "rival": {"x": 8.8, "y": 9.0, "hp": 100.0},
+        "gold": 0,
+        "bonus": 0
+      },
+      "steps": [
+        {"op": "cast", "slot": 3},
+        {"op": "cast", "slot": 3},
+        {"op": "tick", "ticks": 361, "dt": 0.05},
+        {"op": "cast", "slot": 3}
+      ],
+      "expected": {
+        "accepted": [true, false, true]
+      }
+    },
+    {
+      "id": "economy-creep-last-hit",
+      "category": "economy",
+      "setup": {
+        "player": {"x": 5.0, "y": 9.0, "heading": 0.0},
+        "rival": {"x": 12.8, "y": 4.0, "hp": 145.0},
+        "gold": 0,
+        "bonus": 0,
+        "creep": {"side": "red", "x": 5.2, "y": 9.0, "hp": 5.0}
+      },
+      "steps": [
+        {"op": "attack"}
+      ],
+      "expected": {
+        "accepted": [true],
+        "gold": 14,
+        "bonus": 0,
+        "creep_alive": false
+      }
+    },
+    {
+      "id": "economy-buy-blade",
+      "category": "economy",
+      "setup": {
+        "player": {"x": 2.6, "y": 9.0, "heading": 0.0},
+        "rival": {"x": 12.8, "y": 4.0, "hp": 145.0},
+        "gold": 60,
+        "bonus": 0
+      },
+      "steps": [
+        {"op": "buy", "kind": "blade"}
+      ],
+      "expected": {
+        "accepted": [true],
+        "gold": 0,
+        "bonus": 6
+      }
+    },
+    {
+      "id": "economy-buy-insufficient-gold",
+      "category": "economy",
+      "setup": {
+        "player": {"x": 2.6, "y": 9.0, "heading": 0.0},
+        "rival": {"x": 12.8, "y": 4.0, "hp": 145.0},
+        "gold": 59,
+        "bonus": 0
+      },
+      "steps": [
+        {"op": "buy", "kind": "blade"}
+      ],
+      "expected": {
+        "accepted": [false],
+        "gold": 59,
+        "bonus": 0
+      }
+    },
+    {
+      "id": "economy-buy-away-from-base",
+      "category": "economy",
+      "setup": {
+        "player": {"x": 8.0, "y": 9.0, "heading": 0.0},
+        "rival": {"x": 12.8, "y": 4.0, "hp": 145.0},
+        "gold": 60,
+        "bonus": 0
+      },
+      "steps": [
+        {"op": "buy", "kind": "blade"}
+      ],
+      "expected": {
+        "accepted": [false],
+        "gold": 60,
+        "bonus": 0
+      }
+    },
+    {
+      "id": "economy-buy-rank-cap",
+      "category": "economy",
+      "setup": {
+        "player": {"x": 2.6, "y": 9.0, "heading": 0.0},
+        "rival": {"x": 12.8, "y": 4.0, "hp": 145.0},
+        "gold": 120,
+        "bonus": 18
+      },
+      "steps": [
+        {"op": "buy", "kind": "blade"}
+      ],
+      "expected": {
+        "accepted": [false],
+        "gold": 120,
+        "bonus": 18
+      }
+    }
+  ]
+}

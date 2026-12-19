@@ -1827,3 +1827,172 @@ mod tests {
     }
 
 }
+
+// WBS-05: authoritative-side driver for tools/parity_vectors.json. Test-only;
+// production rules above are untouched. The Dart driver in
+// test/parity_test.dart consumes the very same file.
+#[cfg(test)]
+mod parity_vectors {
+    use super::*;
+    use serde_json::Value;
+
+    const DATA: &str = include_str!("../../tools/parity_vectors.json");
+
+    fn num(v: &Value) -> f64 { v.as_f64().expect("numeric vector field") }
+    fn int(v: &Value) -> i64 { v.as_i64().expect("integer vector field") }
+    fn eps(root: &Value, key: &str) -> f64 { num(&root["tolerance"][key]) }
+
+    fn close(actual: f64, expected: f64, tolerance: f64, id: &str) {
+        assert!((actual - expected).abs() <= tolerance,
+            "{id}: expected {expected}, got {actual} (tolerance {tolerance})");
+    }
+
+    fn arena_for(v: &Value) -> (Arena, u64, Option<u64>) {
+        let mut arena = Arena::new();
+        arena.join(1, "蓝方".into(), "lyra", "parity-blue".into()).unwrap();
+        arena.join(2, "红方".into(), "guardian", "parity-red".into()).unwrap();
+        arena.command(1, 1, Command::Ready).unwrap();
+        arena.command(2, 1, Command::Ready).unwrap();
+        assert_eq!(arena.phase, MatchPhase::Fighting);
+        let setup = &v["setup"];
+        {
+            let me = arena.players.get_mut(&1).expect("player 1");
+            me.pos = Point { x: num(&setup["player"]["x"]), y: num(&setup["player"]["y"]) };
+            me.facing = num(&setup["player"]["heading"]);
+            me.gold = int(&setup["gold"]) as u32;
+            me.bonus = int(&setup["bonus"]) as i32;
+        }
+        {
+            let foe = arena.players.get_mut(&2).expect("player 2");
+            foe.pos = Point { x: num(&setup["rival"]["x"]), y: num(&setup["rival"]["y"]) };
+            if let Some(hp) = setup["rival"]["hp"].as_f64() { foe.hp = hp as i32; }
+        }
+        let mut creep_id: Option<u64> = None;
+        if let Some(creep) = setup["creep"].as_object() {
+            assert_eq!(creep["side"].as_str(), Some("red"));
+            creep_id = Some(arena.units.values()
+                .find(|u| u.kind == "creep" && u.team == "red")
+                .expect("a red creep from the initial wave").id);
+            let unit = arena.units.get_mut(&creep_id.expect("creep id")).expect("selected creep");
+            unit.pos = Point { x: num(&creep["x"]), y: num(&creep["y"]) };
+            unit.hp = num(&creep["hp"]) as i32;
+        }
+        // Both players used seq=1 for Ready; player 1 starts from seq=2.
+        (arena, 2, creep_id)
+    }
+
+    fn run_vector(root: &Value, v: &Value) {
+        let id = v["id"].as_str().expect("vector id");
+        let (mut arena, mut seq, creep_id) = arena_for(v);
+        let mut attempts: Vec<bool> = Vec::new();
+        let mut last_blocked = false;
+        let mut scan_result: Option<Vec<Echo>> = None;
+        for step in v["steps"].as_array().expect("steps array") {
+            match step["op"].as_str().expect("step op") {
+                "move" => {
+                    let result = arena.command(1, seq, Command::Move {
+                        forward: num(&step["forward"]),
+                        strafe: num(&step["strafe"]),
+                    });
+                    last_blocked = matches!(result, Err(RuleError::Blocked));
+                    if !last_blocked { result.expect("legal move"); }
+                    seq += 1;
+                }
+                "rotate" => {
+                    arena.command(1, seq, Command::Rotate { steps: int(&step["steps"]) as i32 })
+                        .expect("legal rotation");
+                    seq += 1;
+                }
+                "scan" => {
+                    scan_result = Some(arena.command(1, seq, Command::Scan).expect("legal scan"));
+                    seq += 1;
+                }
+                "attack" => {
+                    attempts.push(arena.command(1, seq, Command::Attack).is_ok());
+                    seq += 1;
+                }
+                "cast" => {
+                    attempts.push(arena.command(1, seq, Command::Skill {
+                        slot: int(&step["slot"]) as usize,
+                    }).is_ok());
+                    seq += 1;
+                }
+                "tick" => {
+                    for _ in 0..int(&step["ticks"]) { arena.step(); }
+                }
+                "buy" => {
+                    attempts.push(arena.command(1, seq, Command::Buy {
+                        kind: step["kind"].as_str().expect("buy kind").into(),
+                    }).is_ok());
+                    seq += 1;
+                }
+                other => panic!("{id}: unknown op {other}"),
+            }
+        }
+        let expected = &v["expected"];
+        if let Some(point) = expected["player"].as_object() {
+            let me = arena.players.get(&1).expect("player 1");
+            close(me.pos.x, num(&point["x"]), eps(root, "position"), id);
+            close(me.pos.y, num(&point["y"]), eps(root, "position"), id);
+            close(me.facing, num(&point["heading"]), eps(root, "heading"), id);
+        }
+        if let Some(blocked) = expected["blocked"].as_bool() {
+            assert_eq!(last_blocked, blocked, "{id}: blocked outcome");
+        }
+        if let Some(want) = expected["accepted"].as_array() {
+            let accepted: Vec<bool> = want.iter()
+                .map(|x| x.as_bool().expect("boolean acceptance")).collect();
+            assert_eq!(attempts, accepted, "{id}: command acceptance");
+        }
+        if let Some(hp) = expected["rival_hp"].as_f64() {
+            assert_eq!(arena.players.get(&2).expect("player 2").hp, hp as i32,
+                "{id}: rival hp");
+        }
+        if let Some(gold) = expected["gold"].as_f64() {
+            assert_eq!(arena.players.get(&1).expect("player 1").gold, gold as u32,
+                "{id}: gold");
+        }
+        if let Some(bonus) = expected["bonus"].as_f64() {
+            assert_eq!(arena.players.get(&1).expect("player 1").bonus, bonus as i32,
+                "{id}: attack bonus");
+        }
+        if let Some(alive) = expected["creep_alive"].as_bool() {
+            let target = creep_id.expect("creep setup");
+            let is_alive = arena.units.get(&target).is_some_and(|u| u.hp > 0);
+            assert_eq!(is_alive, alive, "{id}: selected red creep alive");
+        }
+        if expected.get("echo_filter").is_some() {
+            let filter = expected["echo_filter"].as_str().expect("echo filter");
+            let actual: Vec<&Echo> = scan_result.as_ref().expect("a scan op")
+                .iter().filter(|e| e.kind.as_str() == filter).collect();
+            let want = expected["echoes"].as_array().expect("echoes array");
+            assert_eq!(actual.len(), want.len(), "{id}: echo count for {filter}");
+            for (echo, expect) in actual.iter().zip(want.iter()) {
+                assert_eq!(echo.kind.as_str(), expect["kind"].as_str().unwrap(), "{id}");
+                close(echo.distance, num(&expect["distance"]), eps(root, "distance"), id);
+                close(echo.angle.to_degrees(), num(&expect["angle_deg"]),
+                    eps(root, "angle_deg"), id);
+                close(f64::from(echo.delay_ms), num(&expect["delay_ms"]),
+                    eps(root, "delay_ms"), id);
+            }
+        }
+    }
+
+    #[test]
+    fn shared_vectors_drive_arena() {
+        let root: Value = serde_json::from_str(DATA).expect("parse parity vectors");
+        for vector in root["vectors"].as_array().expect("vectors array") {
+            run_vector(&root, vector);
+        }
+    }
+
+    #[test]
+    fn shared_vectors_cover_both_engine_rule_groups() {
+        let root: Value = serde_json::from_str(DATA).expect("parse parity vectors");
+        let categories: BTreeSet<&str> = root["vectors"].as_array().expect("vectors")
+            .iter().map(|v| v["category"].as_str().expect("category")).collect();
+        for required in ["movement", "sonar", "cooldown", "economy"] {
+            assert!(categories.contains(required), "missing vectors for {required}");
+        }
+    }
+}
