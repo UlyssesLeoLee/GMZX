@@ -1,5 +1,8 @@
 //! Authoritative, deterministic fixed-tick arena used by the WebSocket gateway.
 //! No client receives unseen enemy coordinates. Guest rooms are development only.
+//! Non-acoustic disclosure means enemy identity, position, facing, HP or
+//! skill/equipment detail obtained outside legal sonar returns and public
+//! objectives, or any team-only information (such as `team_ping`) crossing teams.
 use serde::Serialize;
 use std::{collections::{BTreeMap, BTreeSet, VecDeque}, f64::consts::PI};
 
@@ -254,7 +257,10 @@ impl Arena {
         self.players.insert(id,Player::create(id,
             name.chars().take(22).collect(),team,slot,hero,token.clone()));
         self.events.entry(id).or_default();
-        self.broadcast(Event::new("team_ping",format!("玩家加入，当前 {} 人",self.players.len()),2));
+        // Roster chatter uses the team-only cue: never deliver it to the enemy
+        // queue. Global lobby size remains public through Frame.players_connected.
+        self.emit_team(team,Event::new("team_ping",
+            format!("玩家加入，当前 {} 人",self.players.len()),2));
         Ok((side(team).into(),slot))
     }
     pub fn player_from_token(&self,token:&str)->Option<u64> {
@@ -1508,6 +1514,161 @@ mod tests {
         let pusher=1_000_000_003u64; // other blue bot keeps pushing
         assert!(a.players.get(&pusher).unwrap().pos.x>after.x,
             "non-defending bot should keep advancing down the lane");
+    }
+
+    // WBS-21 adversarial serialization audits: internal state may hold the
+    // whole arena, but the JSON a client receives must not.
+
+    #[test]
+    fn serialized_frame_exposes_only_remembered_enemy_positions() {
+        let mut a=two();
+        a.players.get_mut(&1).unwrap().pos=Point{x:7.0,y:5.5};
+        a.players.get_mut(&1).unwrap().facing=0.0;
+        a.players.get_mut(&2).unwrap().pos=Point{x:10.0,y:5.5};
+        let hidden=serde_json::to_value(a.frame(1).unwrap()).unwrap();
+        assert_eq!(hidden["enemies"],serde_json::json!([]));
+        let wall_returns=a.command(1,2,Command::Scan).unwrap();
+        assert!(wall_returns.iter().all(|e|e.kind!="enemy"));
+        assert_eq!(serde_json::to_value(a.frame(1).unwrap()).unwrap()["enemies"],
+            serde_json::json!([]));
+
+        // A legal, unobstructed sonar return grants one time-stamped memory.
+        a.players.get_mut(&1).unwrap().pos=Point{x:7.2,y:9.0};
+        a.players.get_mut(&1).unwrap().facing=0.0;
+        a.players.get_mut(&2).unwrap().pos=Point{x:11.0,y:9.0};
+        a.players.get_mut(&1).unwrap().next_scan=0; // skip cooldown, keep geometry deterministic
+        let legal=a.command(1,3,Command::Scan).unwrap();
+        assert!(legal.iter().any(|e|e.kind=="enemy"&&e.target_id==Some(2)));
+        let before=serde_json::to_value(a.frame(1).unwrap()).unwrap();
+        let enemies=before["enemies"].as_array().unwrap();
+        assert_eq!(enemies.len(),1);
+        assert_eq!(enemies[0]["id"],serde_json::json!(2));
+        let remembered=enemies[0]["pos"].clone();
+        assert_eq!(remembered["x"],serde_json::json!(11.0));
+
+        // Moving the hero without another legal return must not update the frame.
+        a.players.get_mut(&2).unwrap().pos=Point{x:17.25,y:2.75};
+        let after=serde_json::to_value(a.frame(1).unwrap()).unwrap();
+        assert_eq!(after["enemies"][0]["pos"],remembered);
+        let enemy_json=after["enemies"].to_string();
+        assert!(!enemy_json.contains("17.25"),"live x leaked: {enemy_json}");
+        assert!(!enemy_json.contains("2.75"),"live y leaked: {enemy_json}");
+        let entry=&after["enemies"][0];
+        for forbidden in ["facing","skills","secret","xp","slot","revive_at",
+                          "next_scan","next_attack","disconnected_at"] {
+            assert!(entry.get(forbidden).is_none(),"enemy field {forbidden} leaked");
+        }
+        assert!(after.get("known").is_none(),"internal memory map must not serialize");
+    }
+
+    #[test]
+    fn serialized_team_ping_stays_inside_teams_even_on_join() {
+        let mut a=Arena::new();
+        for id in 1..=4u64 {
+            a.join(id,format!("p{id}"),"lyra",format!("token{id}")).unwrap();
+        }
+        for id in 1..=4u64 {a.drain(id);}
+
+        // Joining must not push a team-only cue into the opposing team's queue.
+        a.join(5,"后加入".into(),"lyra","token5".into()).unwrap();
+        for id in [1u64,3,5] {
+            assert!(a.drain(id).iter().any(|e|e.cue=="team_ping"),
+                "blue seat {id} should hear the team-only roster cue");
+        }
+        for id in [2u64,4] {
+            let leaked=a.drain(id);
+            assert!(leaked.iter().all(|e|e.cue!="team_ping"),
+                "cross-team team_ping leaked to seat {id}: {leaked:?}");
+        }
+
+        // Start the match so tactical pings are legal, then audit again.
+        for id in 1..=5u64 {a.command(id,1,Command::Ready).unwrap();}
+        for id in 1..=5u64 {a.drain(id);}
+        a.command(1,2,Command::Ping{call:"altar".into()}).unwrap();
+        let blue:Vec<serde_json::Value>=a.drain(1).iter()
+            .map(|e|serde_json::to_value(e).unwrap()).collect();
+        let ping=blue.iter().find(|e|e["cue"]==serde_json::json!("team_ping"))
+            .expect("sender receives the tactical ping");
+        assert!(ping["text"].as_str().unwrap().contains("中央祭坛"));
+        assert_eq!(ping["priority"],serde_json::json!(1));
+        assert_eq!(ping.as_object().unwrap().len(),3);
+        assert!(a.drain(3).iter().any(|e|e.cue=="team_ping"));
+        for id in [2u64,4] {
+            let enemy=serde_json::to_value(a.drain(id)).unwrap().to_string();
+            assert!(!enemy.contains("team_ping"),
+                "enemy seat {id} received a team-only ping: {enemy}");
+        }
+    }
+
+    #[test]
+    fn serialized_scoreboard_is_empty_until_finish_then_public_stats_only() {
+        let mut a=two();
+        let before=serde_json::to_value(a.frame(1).unwrap()).unwrap();
+        assert_eq!(before["phase"],serde_json::json!("fighting"));
+        assert_eq!(before["scoreboard"],serde_json::json!([]));
+        assert_eq!(before["winner"],serde_json::Value::Null);
+        assert_eq!(before["finish_reason"],serde_json::Value::Null);
+        for forbidden in ["secret","skills","xp","slot","revive_at","next_attack",
+                          "next_scan","next_ping","next_move","disconnected_at"] {
+            assert!(before.get(forbidden).is_none(),"pre-finish field {forbidden} leaked");
+        }
+        a.players.get_mut(&1).unwrap().kills=3;
+        a.players.get_mut(&2).unwrap().deaths=2;
+        a.finish(Some("blue"));
+        let after=serde_json::to_value(a.frame(1).unwrap()).unwrap();
+        assert_eq!(after["phase"],serde_json::json!("finished"));
+        assert_eq!(after["winner"],serde_json::json!("blue"));
+        let board=after["scoreboard"].as_array().unwrap();
+        assert_eq!(board.len(),2);
+        let mut expected=["id","name","team","hero","kills","deaths","gold","level"];
+        expected.sort_unstable();
+        for line in board {
+            let mut keys:Vec<&str>=line.as_object().unwrap().keys()
+                .map(String::as_str).collect();
+            keys.sort_unstable();
+            assert_eq!(keys,expected,"scoreboard must contain public stats only");
+        }
+        let mine=board.iter().find(|l|l["id"]==serde_json::json!(1)).unwrap();
+        assert_eq!(mine["kills"],serde_json::json!(3));
+        assert!(mine.get("secret").is_none()&&mine.get("pos").is_none());
+    }
+
+    #[test]
+    fn serialized_indirect_echoes_are_coarse_and_identify_no_target() {
+        let mut a=two();
+        a.players.get_mut(&1).unwrap().pos=Point{x:7.0,y:5.5};
+        a.players.get_mut(&1).unwrap().facing=0.0;
+        a.players.get_mut(&2).unwrap().pos=Point{x:10.0,y:5.5};
+        let returns=a.command(1,2,Command::Scan).unwrap();
+        assert!(returns.iter().all(|e|e.target_id!=Some(2)),
+            "wall-shadowed hero must not be targetable by sonar");
+        let indirect:Vec<serde_json::Value>=returns.iter()
+            .filter(|e|e.kind=="indirect")
+            .map(|e|serde_json::to_value(e).unwrap()).collect();
+        assert!(!indirect.is_empty(),"wall-edge diffraction clue is expected");
+        for echo in &indirect {
+            assert!(echo["target_id"].is_null()&&echo["team"].is_null());
+            let mut keys:Vec<&str>=echo.as_object().unwrap().keys()
+                .map(String::as_str).collect();
+            keys.sort_unstable();
+            assert_eq!(keys,["angle","delay_ms","distance","kind","label",
+                             "target_id","team"]);
+            let distance=echo["distance"].as_f64().unwrap();
+            assert!(distance>=2.0&&(distance/2.0-(distance/2.0).round()).abs()<1e-9,
+                "distance must be rounded to 2m bins, got {distance}");
+            let bearing=echo["angle"].as_f64().unwrap();
+            let quantum=PI/6.0;
+            assert!((bearing/quantum-(bearing/quantum).round()).abs()<1e-9,
+                "bearing must be quantized, got {bearing}");
+            assert!(bearing.abs()<=PI/3.0+1e-9);
+            let raw=echo.to_string();
+            for secret in ["\"id\"","\"hero\"","\"hp\"","\"pos\"","\"facing\"","\"name\""] {
+                assert!(!raw.contains(secret),"indirect echo leaked {secret}: {raw}");
+            }
+        }
+        let frame=serde_json::to_value(a.frame(1).unwrap()).unwrap();
+        assert_eq!(frame["enemies"],serde_json::json!([]));
+        assert!(!a.known.contains_key(&(1,2)));
     }
 
 }
