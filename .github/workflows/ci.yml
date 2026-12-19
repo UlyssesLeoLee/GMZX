@@ -16,6 +16,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Generate every original cue
         run: python3 tools/generate_audio.py
+      - name: Install mini-program npm dependency for static guards
+        run: npm ci --prefix minigame
       - name: Verify all WAV files and catalog tests
         run: |
           python3 tools/generate_audio.py --check
