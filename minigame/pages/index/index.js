@@ -1,4 +1,5 @@
 var net = require('../../utils/net.js');
+var cloudConfig = require('../../utils/cloud_config.js');
 
 function readStorage(key, fallback) {
   try {
@@ -17,9 +18,9 @@ Page({
             { key: 'cloudrun', label: '云托管私有链路（推荐）' },
             { key: 'wss', label: '自配 WSS 网关' },
         ],
-        cloudEnv: '',
-        cloudService: 'echo-front',
-        cloudPath: '/ws',
+        cloudEnv: cloudConfig.env,
+        cloudService: cloudConfig.service,
+        cloudPath: cloudConfig.path,
         gatewayUrl: '',
         name: '微信玩家',
         room: 'quick',
@@ -50,9 +51,9 @@ Page({
         if (mode !== 'cloudrun' && mode !== 'wss') mode = 'cloudrun';
         this.setData({
             mode: mode,
-            cloudEnv: readStorage('echo_cloud_env', ''),
-            cloudService: readStorage('echo_cloud_service', 'echo-front'),
-            cloudPath: readStorage('echo_cloud_path', '/ws'),
+            cloudEnv: readStorage('echo_cloud_env', cloudConfig.env),
+            cloudService: readStorage('echo_cloud_service', cloudConfig.service),
+            cloudPath: readStorage('echo_cloud_path', cloudConfig.path),
             gatewayUrl: readStorage('echo_gateway', ''),
             name: readStorage('echo_name', '微信玩家'),
             room: readStorage('echo_room', 'quick'),
@@ -74,7 +75,9 @@ Page({
         if (this.data.mode === 'cloudrun') {
             hint = this.data.cloudEnv
                 ? '云托管私有链路：无需域名备案、证书与 socket 合法域名配置'
-                : '请填写微信云托管环境 ID（env），服务名与路径保持默认即可';
+                : (cloudConfig.env
+                    ? '云托管环境已由部署脚本写入，服务名与路径保持默认即可'
+                    : '请填写微信云托管环境 ID（env），服务名与路径保持默认即可');
         } else if (this.data.gatewayUrl && this.data.gatewayUrl.indexOf('wss://') === 0) {
             hint = '已使用 wss://；请确认域名已在小程序后台登记';
         } else if (this.data.gatewayUrl && this.data.gatewayUrl.indexOf('ws://') === 0) {

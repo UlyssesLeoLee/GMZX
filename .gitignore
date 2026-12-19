@@ -22,3 +22,6 @@ assets/audio/manifest.json
 # WeChat mini-program npm artifacts (audio/ WAVs are intentionally tracked
 # so the mini-program package is self-contained after checkout)
 minigame/node_modules/
+
+# generated CloudRun console upload package
+dist/

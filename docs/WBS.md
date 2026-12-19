@@ -78,7 +78,7 @@
 | WBS-32 | 小游戏语音播报与真机无障碍 | 系统 TTS 缺失补偿、aria 语义、TalkBack/读屏与全盲玩家真机验收 | P0 | WBS-12, WBS-25 | 部分（文字 + aria 降级；无系统 TTS，真机未执行） |
 | WBS-33 | 音频包体与混音真机验收 | 主包 ≤2MB、CDN/分包策略、P0 ducking 与拥挤场景真机听测 | P1 | WBS-23 | 部分（1.46MB WAV 入包 + 工程层 ducking） |
 | WBS-34 | 官方小游戏类目与发布流水线 | game.json/Canvas 类目、自审/版号、AppID 绑定、体验版/正式版 | P0 | WBS-20 | 待办（当前为页面型小程序工程，非官方小游戏类目） |
-| WBS-35 | 微信云托管私有链路部署 | `connectContainer` 客户端、`Dockerfile` + `container.config.json` 容器、PORT/私有链路头适配、部署手册与静态护栏；云端环境/版本/流量由控制台完成 | P0 | WBS-30 | 部分（工程与部署资产就绪；真实云托管部署与真机联调未执行，内测期零备案、上架前须小程序 APP 备案） |
+| WBS-35 | 微信云托管私有链路部署 | `connectContainer` 客户端、`Dockerfile` + `container.config.json` 容器、PORT/私有链路头适配、CLI 一键部署脚本与上传包、部署手册与静态护栏 | P0 | WBS-30 | 部分（CLI 工具链与一键部署就绪；仅缺 AppID + 管理员扫码的 CLI 密钥即可执行云端部署，真机联调与上架前 APP 备案仍未执行） |
 
 ## 首批推进记录
 
@@ -152,3 +152,12 @@
 - 本地验证：Python unittest **68 项通过**（含 7 项云托管护栏）、`node --check` 全部 JS 通过、Rust 测试 **46 项通过**（lib 41 + bin 5）、Clippy `-D warnings` 通过、52 条 WAV 校验通过。
 - CI 修复：run `50463222651` 的 audio 作业因 `minigame/node_modules` 被忽略、`test_minigame_project.py` 两项依赖断言失败；`.github/workflows/ci.yml` 增加 `npm ci --prefix minigame`。run `50470027457` 复核：audio / rust / flutter / widget-tests / android **五项全绿**。
 - 未执行：微信云托管控制台创建环境 / 新建版本 / 分配流量、真机 `connectContainer` 联调、六客户端真实对战、正式上架前小程序 APP 备案。云端部署需真实 AppID 与环境 ID，不能由本地静态护栏替代。
+
+## 第七批推进记录（云托管一键部署闭环）
+
+- 用户要求把上一条列出的 5 个控制台步骤代做完；核对发现微信云托管有官方 CLI（`@wxcloud/cli`），可把「新建服务 / 上传版本 / 端口配置 / 分配流量 / 填环境 ID」全部自动化，仅「管理员扫码生成 CLI 密钥 + 提供 AppID」无法代做。
+- 本机安装 `@wxcloud/cli/1.1.8`；`wxcloud env:list --json` 实测返回「您尚未登录 CLI」，确认无凭证、未调用任何云托管写接口。
+- 新增 `tools/cloudrun_deploy.py`：`--check` 离线预检、`--dry-run` 打印脱敏命令计划、`--zip` 生成控制台上传包、默认执行 `login → env:list → service:create → run:deploy --releaseType=FULL --noConfirm`，成功后把 env 回写客户端。凭证只从参数/`WXCLOUD_APPID`/`WXCLOUD_PRIVATE_KEY` 读取，不落盘、日志脱敏；失败不回写、不伪造成功。
+- 新增 `minigame/utils/cloud_config.js` 作为客户端唯一配置源并接入 `app.js` 与大厅；部署后大厅无需手填环境 ID。`docs/cloudrun_deployment.md` 改为以 CLI 一键部署为主、控制台步骤降为备选；`tools/test_cloudrun_deploy.py` 扩到 9 项静态护栏；CI audio 作业新增 `--check`。
+- 实测：`--check` 通过、`--dry-run` 输出完整计划、`--zip` 生成 `dist/echo-front-server.zip`（41,501 字节 / 8 个文件）；`dist/` 已加入 `.gitignore`。
+- 剩余唯一人工动作：真实 AppID + 云托管控制台「设置 → CLI 密钥」管理员扫码生成的私钥，随后 `WXCLOUD_APPID=... WXCLOUD_PRIVATE_KEY=... python tools/cloudrun_deploy.py` 一条命令完成部署。

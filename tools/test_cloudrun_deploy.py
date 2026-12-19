@@ -103,6 +103,32 @@ class CloudRunDeploymentTest(unittest.TestCase):
             self.assertIn(token, self.doc, token)
         self.assertIn("WBS-35", self.wbs)
 
+    def test_single_source_cloud_config_is_wired(self) -> None:
+        config = read(APP / "utils" / "cloud_config.js")
+        self.assertIn("module.exports", config)
+        self.assertRegex(config, r"env: '[^']*'")
+        self.assertIn("service: 'echo-front'", config)
+        self.assertIn("path: '/ws'", config)
+        self.assertIn("utils/cloud_config.js", self.app)
+        self.assertIn("cloudConfig.env", self.app)
+        self.assertIn("utils/cloud_config.js", self.lobby_js)
+        self.assertIn("readStorage('echo_cloud_env', cloudConfig.env)", self.lobby_js)
+
+    def test_cli_deploy_script_is_complete_and_safe(self) -> None:
+        script = read(ROOT / "tools" / "cloudrun_deploy.py")
+        for token in ("wxcloud login", "env:list", "service:create", "run:deploy",
+                      "--releaseType=FULL", "--noConfirm",
+                      "--containerPort=", "--serviceName=",
+                      "make_upload_zip", "WXCLOUD_PRIVATE_KEY", "def redact(",
+                      "--check", "--dry-run"):
+            self.assertIn(token, script, token)
+        # credentials must never be persisted by the script
+        self.assertNotIn("write_text(key", script)
+        self.assertIn("dist/", read(ROOT / ".gitignore"))
+        for token in ("wxcloud run:deploy", "--releaseType", "cloud_config.js",
+                      "CLI 密钥", "npm install -g @wxcloud/cli"):
+            self.assertIn(token, self.doc, token)
+
 
 if __name__ == "__main__":
     unittest.main()

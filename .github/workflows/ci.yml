@@ -25,6 +25,7 @@ jobs:
       - name: Validate WeChat mini-program client
         run: |
           python3 tools/sync_minigame_audio.py --check
+          python3 tools/cloudrun_deploy.py --check
           for f in minigame/app.js minigame/utils/*.js minigame/pages/*/*.js; do node --check "$f"; done
       - name: Downloadable completed audio assets
         uses: actions/upload-artifact@v4
