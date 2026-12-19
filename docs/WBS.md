@@ -161,3 +161,4 @@
 - 新增 `minigame/utils/cloud_config.js` 作为客户端唯一配置源并接入 `app.js` 与大厅；部署后大厅无需手填环境 ID。`docs/cloudrun_deployment.md` 改为以 CLI 一键部署为主、控制台步骤降为备选；`tools/test_cloudrun_deploy.py` 扩到 9 项静态护栏；CI audio 作业新增 `--check`。
 - 实测：`--check` 通过、`--dry-run` 输出完整计划、`--zip` 生成 `dist/echo-front-server.zip`（41,501 字节 / 8 个文件）；`dist/` 已加入 `.gitignore`。
 - 剩余唯一人工动作：真实 AppID + 云托管控制台「设置 → CLI 密钥」管理员扫码生成的私钥，随后 `WXCLOUD_APPID=... WXCLOUD_PRIVATE_KEY=... python tools/cloudrun_deploy.py` 一条命令完成部署。
+- CI run `50473181821`：audio / rust / flutter / widget-tests / android **五项全绿**（audio 作业已包含新增的 `cloudrun_deploy.py --check`）。
