@@ -1,0 +1,26 @@
+.cue-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: 18rpx 0;
+    border-top: 2rpx solid #2a3b50;
+}
+
+.cue-id {
+    width: 260rpx;
+    color: #7fd1ff;
+    font-size: 26rpx;
+}
+
+.cue-desc {
+    flex: 1;
+    color: #f2f6fb;
+    font-size: 26rpx;
+}
+
+.cue-meta {
+    width: 100%;
+    margin-top: 6rpx;
+    color: #8fa8c2;
+    font-size: 22rpx;
+}

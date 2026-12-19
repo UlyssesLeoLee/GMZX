@@ -1,0 +1,9 @@
+{
+  "name": "echo-front-minigame",
+  "version": "0.7.0",
+  "private": true,
+  "description": "ECHO FRONT WeChat mini-program client backed by the Rust authoritative gateway",
+  "dependencies": {
+    "@tencent-ai/workbuddy-analytics": "^0.1.4"
+  }
+}

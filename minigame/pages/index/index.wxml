@@ -1,0 +1,53 @@
+<view class="page">
+    <view class="card">
+        <text class="title">共鸣战线 · ECHO FRONT</text>
+        <text class="subtitle">音频优先 3v3 MOBA · 微信小游戏客户端（原生小程序工程）</text>
+        <view class="notice">真机只能用 wss://，且域名必须在小程序后台登记为 socket 合法域名并完成备案。当前 Rust 网关默认是 ws://127.0.0.1:3000/ws，需先部署 TLS/WSS 入口（WBS-15）。开发者工具可临时关闭域名校验用于联调。</view>
+    </view>
+
+    <view class="card">
+        <text class="section-title">权威网关与房间</text>
+        <input class="field" value="{{gatewayUrl}}" data-field="gatewayUrl" bindinput="onFieldInput" placeholder="wss://your-domain/ws" aria-label="权威网关 WSS 地址" />
+        <input class="field" value="{{name}}" data-field="name" bindinput="onFieldInput" placeholder="昵称（最多 22 字）" aria-label="玩家昵称" />
+
+        <text class="section-title room-label">房间</text>
+        <view class="option-row">
+            <view class="option {{room === item.key ? 'option-active' : ''}}" wx:for="{{rooms}}" wx:key="key" data-key="{{item.key}}" bindtap="chooseRoom" aria-label="{{item.label}}" aria-role="button">
+                <text>{{item.label}}</text>
+            </view>
+        </view>
+
+        <text class="section-title room-label">英雄</text>
+        <view class="option-row">
+            <view class="option {{hero === item.key ? 'option-active' : ''}}" wx:for="{{heroes}}" wx:key="key" data-key="{{item.key}}" bindtap="chooseHero" aria-label="{{item.label}}" aria-role="button">
+                <text>{{item.label}}</text>
+            </view>
+        </view>
+
+        <button class="primary-button" bindtap="enterBattle" aria-label="进入对局">进入对局</button>
+        <button class="secondary-button" bindtap="goGallery" aria-label="打开 52 条原创音效图鉴">音效图鉴（52 条原创音效）</button>
+        <text class="tag">{{secureHint}}</text>
+    </view>
+
+    <view class="card" wx:if="{{viewState === 'loading'}}">
+        <text class="section-title">正在校验网关配置</text>
+        <text class="section-text">请稍候。</text>
+    </view>
+    <view class="card" wx:elif="{{viewState === 'empty'}}">
+        <text class="section-title">尚未配置网关</text>
+        <text class="section-text">填写已备案的 wss:// 地址后即可进入对局；未配置时不会伪造连接。</text>
+        <button class="secondary-button" bindtap="handleRetry" aria-label="返回配置">返回配置</button>
+    </view>
+    <view class="card configuration-error" wx:elif="{{viewState === 'error'}}">
+        <text class="section-title">配置校验失败</text>
+        <text class="section-text">{{errorText}}</text>
+        <button class="secondary-button" bindtap="handleRetry" aria-label="返回配置">返回配置</button>
+    </view>
+    <view class="card" wx:else>
+        <text class="section-title">迁移边界</text>
+        <view class="feature-item" wx:for="{{features}}" wx:key="id">
+            <text class="feature-index">{{index + 1}}</text>
+            <text class="feature-text">{{item.text}}</text>
+        </view>
+    </view>
+</view>

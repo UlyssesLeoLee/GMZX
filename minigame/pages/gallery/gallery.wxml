@@ -1,0 +1,22 @@
+<view class="page">
+    <view class="card">
+        <text class="title">52 条原创音效</text>
+        <text class="subtitle">确定性生成的 PCM WAV，随小游戏包分发；SHA 与源资产由 tools/sync_minigame_audio.py 校验。</text>
+        <text class="section-text">点击任意条目试听。这是资源完整性图鉴，不等于真人听测、混音盲听或 HRTF 空间化验收。</text>
+        <text class="tag">当前试听：{{nowPlaying}}</text>
+    </view>
+
+    <view class="card">
+        <text class="section-title">音效清单（{{total}} 条）</text>
+        <view class="cue-row" wx:for="{{cues}}" wx:key="id" data-id="{{item.id}}" bindtap="play" aria-label="试听 {{item.description}}" aria-role="button">
+            <text class="cue-id">{{item.id}}</text>
+            <text class="cue-desc">{{item.description}}</text>
+            <text class="cue-meta">P{{item.priority}} · {{item.bus}}</text>
+        </view>
+    </view>
+
+    <view class="card">
+        <text class="section-title">边界说明</text>
+        <view class="notice">小程序 InnerAudioContext 播放的是单声道 WAV，只有优先级抢占与短暂闪避，没有 HRTF 耳廓卷积、距离衰减或墙体反射；这些仍是原型/工程逻辑层能力，需要真机与盲人用户验收。</view>
+    </view>
+</view>

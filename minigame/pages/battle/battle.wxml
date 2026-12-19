@@ -1,0 +1,76 @@
+<view class="page">
+    <view class="card">
+        <text class="title">{{statusText}}</text>
+        <text class="subtitle">房间 {{room}} · 队伍 {{team}} · 座位 {{slot}} · 序列号 {{lastSeq}}</text>
+        <view class="notice" wx:if="{{warningText}}">{{warningText}}</view>
+        <view class="notice" wx:if="{{errorText}}">{{errorText}}</view>
+    </view>
+
+    <view class="card">
+        <text class="section-title">权威状态</text>
+        <view class="stat-grid">
+            <view class="stat"><text class="stat-label">阶段</text><text class="stat-value">{{phaseText}}</text></view>
+            <view class="stat"><text class="stat-label">生命</text><text class="stat-value">{{hpText}}</text></view>
+            <view class="stat"><text class="stat-label">金币 / 等级</text><text class="stat-value">{{goldText}}</text></view>
+            <view class="stat"><text class="stat-label">Tick</text><text class="stat-value">{{tick}}</text></view>
+            <view class="stat"><text class="stat-label">在线 / 准备</text><text class="stat-value">{{onlineText}}</text></view>
+            <view class="stat"><text class="stat-label">已侦测 / 单位</text><text class="stat-value">{{visibleText}}</text></view>
+        </view>
+        <canvas type="2d" id="arena" class="arena"></canvas>
+        <text class="section-text">画面只是辅助通道：仅绘制服务端授权的 me / allies / units / enemies（LastSeen），不读取隐藏敌方坐标。</text>
+    </view>
+
+    <view class="card">
+        <text class="section-title">播报（文字 + 读屏降级）</text>
+        <text class="announcement" aria-label="{{announcement}}">{{announcement}}</text>
+        <view class="event-row" wx:for="{{events}}" wx:key="id">
+            <text class="event-priority">P{{item.priority}}</text>
+            <text class="event-text">{{item.text}}</text>
+        </view>
+    </view>
+
+    <view class="card">
+        <text class="section-title">声呐回声</text>
+        <text class="section-text" wx:if="{{echoCount === 0}}">暂无回声。按「声呐扫描」发起一次合法主动探测。</text>
+        <view class="echo-row" wx:for="{{echoes}}" wx:key="id" aria-label="{{item.spoken}}">
+            <text>{{item.text}}</text>
+        </view>
+        <button class="secondary-button" bindtap="lockFirstEcho" aria-label="锁定第一个可攻击回声目标">锁定第一个可攻击目标</button>
+        <text class="tag">{{lockText}}</text>
+    </view>
+
+    <view class="card">
+        <text class="section-title">操作</text>
+        <view class="control-row">
+            <button class="control" bindtap="onReady" aria-label="准备">准备</button>
+            <button class="control" bindtap="onScan" aria-label="声呐扫描">声呐扫描</button>
+            <button class="control" bindtap="onAttack" aria-label="普通攻击">普通攻击</button>
+        </view>
+        <view class="control-row">
+            <button class="control" bindtap="onMove" data-forward="1" data-strafe="0" aria-label="前进一步">前进</button>
+            <button class="control" bindtap="onMove" data-forward="-1" data-strafe="0" aria-label="后退一步">后退</button>
+            <button class="control" bindtap="onRotate" data-steps="-1" aria-label="左转">左转</button>
+            <button class="control" bindtap="onRotate" data-steps="1" aria-label="右转">右转</button>
+        </view>
+        <view class="control-row">
+            <button class="control-wide" bindtap="toggleAuto" aria-label="{{autoText}}">{{autoText}}</button>
+        </view>
+        <view class="control-row">
+            <button class="control" bindtap="onSkill" data-slot="1" aria-label="技能一">技能 1</button>
+            <button class="control" bindtap="onSkill" data-slot="2" aria-label="技能二">技能 2</button>
+            <button class="control" bindtap="onSkill" data-slot="3" aria-label="技能三">技能 3</button>
+        </view>
+        <view class="control-row">
+            <button class="control" bindtap="onBuy" data-kind="blade" aria-label="购买战弦">战弦</button>
+            <button class="control" bindtap="onBuy" data-kind="armor" aria-label="购买共鸣护甲">护甲</button>
+            <button class="control" bindtap="onBuy" data-kind="sonar" aria-label="购买谐波棱镜">声呐</button>
+        </view>
+        <view class="control-row">
+            <button class="control" bindtap="onPing" data-call="help" aria-label="请求支援信号">求援</button>
+            <button class="control" bindtap="onPing" data-call="day" aria-label="推进日路信号">推日路</button>
+            <button class="control" bindtap="onPing" data-call="altar" aria-label="祭坛集合信号">祭坛</button>
+            <button class="control" bindtap="onPing" data-call="defend" aria-label="防守基地信号">守家</button>
+        </view>
+        <button class="secondary-button" bindtap="onLeave" aria-label="断开并返回大厅">断开并返回大厅</button>
+    </view>
+</view>

@@ -1,0 +1,95 @@
+.stat-grid {
+    display: flex;
+    margin-top: 16rpx;
+    flex-wrap: wrap;
+}
+
+.stat {
+    box-sizing: border-box;
+    width: 50%;
+    padding: 12rpx 8rpx;
+}
+
+.stat-label {
+    display: block;
+    color: #8fa8c2;
+    font-size: 22rpx;
+}
+
+.stat-value {
+    display: block;
+    margin-top: 6rpx;
+    color: #ffffff;
+    font-size: 30rpx;
+    font-weight: 600;
+}
+
+.arena {
+    width: 100%;
+    height: 360rpx;
+    margin-top: 20rpx;
+    border: 2rpx solid #2a3b50;
+    border-radius: 12rpx;
+    background: #0d1520;
+}
+
+.announcement {
+    display: block;
+    margin-top: 16rpx;
+    padding: 18rpx;
+    border-radius: 12rpx;
+    background: #0f1a27;
+    color: #ffe6a8;
+    font-size: 28rpx;
+    line-height: 1.7;
+}
+
+.event-row {
+    display: flex;
+    padding: 12rpx 0;
+    border-top: 2rpx solid #2a3b50;
+}
+
+.event-priority {
+    width: 64rpx;
+    color: #ffd166;
+    font-size: 24rpx;
+}
+
+.event-text {
+    flex: 1;
+    color: #c8d8ea;
+    font-size: 26rpx;
+    line-height: 1.6;
+}
+
+.echo-row {
+    padding: 14rpx 0;
+    border-top: 2rpx solid #2a3b50;
+    color: #b8c8da;
+    font-size: 26rpx;
+    line-height: 1.6;
+}
+
+.control-row {
+    display: flex;
+    margin-top: 16rpx;
+    flex-wrap: wrap;
+}
+
+.control {
+    flex: 1;
+    min-width: 150rpx;
+    margin: 0 12rpx 12rpx 0;
+    padding: 16rpx 8rpx;
+    background: #2f7cf6;
+    color: #ffffff;
+    font-size: 26rpx;
+}
+
+.control-wide {
+    width: 100%;
+    background: #24364a;
+    color: #f2f6fb;
+    font-size: 28rpx;
+}

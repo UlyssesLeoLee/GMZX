@@ -68,6 +68,17 @@
 | WBS-27 | Android APK 与无障碍真机测试 | CI 构建 APK；真机 TalkBack/VoiceOver 与盲人玩家验收 | P0 | WBS-08 | 部分（APK/Web/Widget 构建绿灯；真机未执行） |
 | WBS-28 | 三轮独立对抗式审核 | V0.7 新代码独立三轮审核报告 | P0 | WBS-21, WBS-26 | 部分（AI 工程三轮复核 21 项发现/6 项开放；独立人工审核仍待） |
 
+## H. 微信小游戏化专项
+
+| 编号 | 任务 | 交付物 / 验收标准 | 优先级 | 依赖 | 状态 |
+|---|---|---|---|---|---|
+| WBS-29 | 微信小游戏客户端工程基线 | 原生小程序工程、基础访问统计、52 条 WAV 与生成式 cue 清单、静态工程校验 | P0 | WBS-08 | 完成（代码级；scaffold + 61 项 Python 回归） |
+| WBS-30 | WSS 权威网关客户端协议层 | join/welcome/seq 单调/resume_token 重连/本地限流/frame·echoes·event 渲染 | P0 | WBS-29 | 完成（代码级；真机联调待 WBS-31） |
+| WBS-31 | WSS/TLS 生产入口与合法域名 | 备案域名、TLS 终止、socket 合法域名、Origin 白名单、公网延迟基准 | P0 | WBS-15 | 待办 |
+| WBS-32 | 小游戏语音播报与真机无障碍 | 系统 TTS 缺失补偿、aria 语义、TalkBack/读屏与全盲玩家真机验收 | P0 | WBS-12, WBS-25 | 部分（文字 + aria 降级；无系统 TTS，真机未执行） |
+| WBS-33 | 音频包体与混音真机验收 | 主包 ≤2MB、CDN/分包策略、P0 ducking 与拥挤场景真机听测 | P1 | WBS-23 | 部分（1.46MB WAV 入包 + 工程层 ducking） |
+| WBS-34 | 官方小游戏类目与发布流水线 | game.json/Canvas 类目、自审/版号、AppID 绑定、体验版/正式版 | P0 | WBS-20 | 待办（当前为页面型小程序工程，非官方小游戏类目） |
+
 ## 首批推进记录
 
 - WBS-01：从 `main` 建 `dev`，依次合并 6 条分支；冲突按“保留 main 最新代码树”解决；`git diff main dev` 为空；已推送 `origin/dev`。
@@ -121,3 +132,12 @@
 - CI 回归修复：run `50443072289` 的 rust 作业在「Real two-player WebSocket integration」步骤因 `timeout 45s` 退出码 124 失败——WBS-26 新增对抗场景实际耗时约 99s。已将 CI 该步骤超时提高到 `180s`，与脚本 170s 硬上限对齐。
 - 本批分支均 rebase 到 dev 后合并；合并后本地验证：Python unittest 42 项通过；Rust 测试 44 项通过（lib 41 + bin 3）；Clippy `-D warnings` 通过。Dart/Flutter 新测试（parity_test.dart、audio_policy_test.dart）未在本地运行，依赖新 CI run 确认。
 - CI run `50448408981`：rust / flutter / audio / android 通过，widget-tests 因 `cooldown-skill-arrow` 向量失败——Dart rival 自主位移使第三次施法目标脱离感知，Rust 双人玩家语义仍接受。已给该向量加 `skip_engines: ["dart"]`，Dart 驱动跳过并在 `docs/parity_regression.md` 记录差异；Python 契约测试更新后 43 项通过。CI run `50449179691` 复核：audio / rust / flutter / widget-tests / android 五项全绿。
+
+## 第五批推进记录（微信小游戏化）
+
+- 用户确认联网/数据方案为「复用 Rust WSS 服务」：不迁云数据库，客户端用 `wx.connectSocket` 连现有权威网关；原 Flutter 客户端保留为 Android/Web 工程，不复用其代码。
+- 修复环境差异：安装目录内 `workbuddy-native-basic@1.0.0` 模板 9 个文件被 CRLF 污染导致 `template_unavailable: 模板文件哈希不匹配 app.js`；规范化为 LF 后全部哈希与 manifest 一致，scaffold 成功展开到 `minigame/`。
+- WBS-29：`minigame/` 原生小程序工程（app.json 三页、高对比 WXSS、analytics 占位符 init）、52 条 WAV 逐字节镜像（1,459,352 字节）、`utils/cues.js` 由 `tools/sync_minigame_audio.py` 生成；`tools/test_minigame_audio.py` 与 `tools/test_minigame_project.py` 提供回归护栏。
+- WBS-30：`utils/net.js`（join 首包、seq 单调、welcome 的 last_seq、resume_token 断线重连、12 条/秒本地限流）、`utils/audio.js`（P0 抢占 + 700ms ducking）、`utils/render.js`（仅授权字段 Canvas）、大厅/对局/图鉴三页；对局支持 ready / move / rotate / scan / attack / skill / buy / ping 与连续前进、回声目标锁定。
+- 验证：Python unittest **61 项通过**（含 6 项音频包、11 项原生工程静态校验）；`node --check` 全部小程序 JS 通过；`sync_minigame_audio.py --check` 52 条 SHA 一致。未执行原生编译、IDE 模拟器、真机与 WSS 联调。
+- 明确边界与门槛写入 `docs/wechat_minigame.md`：当前是页面型小程序工程而非官方小游戏类目；WSS 备案域名、AppID、系统 TTS 补偿、真机无障碍、独立审核与发布冻结仍未闭环，不以工程绿灯替代。
