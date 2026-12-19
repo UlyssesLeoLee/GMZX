@@ -803,12 +803,93 @@ impl Arena {
         self.units.values().any(|u|u.kind=="core" && u.team_idx()==team &&
             u.hp<u.max_hp)
     }
+    /// Public pressure on one team's lane. Both teams' tower health is public,
+    /// and a team always sees its own creeps; no hidden hero coordinate or
+    /// private team state is read. Damaged own towers and own creeps pushed
+    /// back into friendly territory raise pressure; a damaged enemy tower
+    /// lowers it, so a winning lane never calls for reinforcement.
+    fn lane_pressure(&self, team:usize, lane:usize)->i64 {
+        let mut pressure:i64=0;
+        for u in self.units.values() {
+            if u.lane!=lane {continue;}
+            if u.kind.starts_with("tower") {
+                let lost=i64::from(u.max_hp-u.hp.max(0));
+                if u.team_idx()==team {pressure+=lost*2;} else {pressure-=lost;}
+            }else if u.kind=="creep" && u.team_idx()==team {
+                pressure-=4;
+                let own_half=if team==0 {u.pos.x<10.0}else{u.pos.x>10.0};
+                if own_half {pressure+=2;}
+            }
+        }
+        pressure
+    }
+    /// Nearest enemy this bot legally remembers from its own sonar/contact
+    /// memory. Only the stored last-seen position is used; the live enemy
+    /// coordinate is never consulted, so hidden heroes cannot redirect AI.
+    fn remembered_threat(&self, id:u64)->Option<(usize,f64)> {
+        let me=self.players.get(&id)?;
+        self.known.iter()
+            .filter(|((viewer,target),(expiry,last))| {
+                *viewer==id && *target!=id && *expiry>=self.tick &&
+                last.team!=me.team && last.hp>0
+            })
+            .map(|(_,(_,last))| {
+                let lane=if last.pos.y<6.0 {0}else{1};
+                (lane,me.pos.distance(last.pos))
+            })
+            .min_by(|a,b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
+    }
+    /// Deterministic per-team lane plan. WBS-09's slot split is the default;
+    /// legal sonar memory of a nearby enemy and public tower/creep pressure
+    /// may rotate bots. At least one living bot keeps the other lane whenever
+    /// two or more bots are alive, and all ties break on bot id.
+    fn tactical_lane_plan(&self, team:usize)->BTreeMap<u64,usize> {
+        let mut bots:Vec<u64>=self.players.values()
+            .filter(|p|p.bot && p.team_idx()==team && p.alive())
+            .map(|p|p.id).collect();
+        bots.sort_unstable();
+        let mut plan:BTreeMap<u64,usize>=bots.iter()
+            .map(|id|(*id,self.players.get(id).map_or(0,|p|p.slot%2)))
+            .collect();
+        // Last-seen enemies inside sonar-support range pull their observer
+        // to that lane; a private enemy coordinate alone never changes this.
+        for id in &bots {
+            if let Some((lane,distance))=self.remembered_threat(*id)
+                && distance<=6.0 {
+                plan.insert(*id,lane);
+            }
+        }
+        let pressure=[self.lane_pressure(team,0),self.lane_pressure(team,1)];
+        // Rotate only for genuine danger, not just because the other lane is
+        // even safer: an already-winning lane must keep its pushing bot.
+        let hot=if pressure[0]>pressure[1]+40 && pressure[0]>0 {Some(0)}
+            else if pressure[1]>pressure[0]+40 && pressure[1]>0 {Some(1)}
+            else {None};
+        if let Some(hot)=hot && bots.len()>1 {
+            let lane_y=|lane:usize| if lane==0 {3.0}else{9.0};
+            let mut ordered=bots.clone();
+            ordered.sort_by(|a,b| {
+                let da=self.players.get(a)
+                    .map(|p|(p.pos.y-lane_y(hot)).abs()).unwrap_or(f64::MAX);
+                let db=self.players.get(b)
+                    .map(|p|(p.pos.y-lane_y(hot)).abs()).unwrap_or(f64::MAX);
+                da.total_cmp(&db).then(a.cmp(b))
+            });
+            let rotate=ordered.len().div_ceil(2).min(ordered.len()-1);
+            for id in ordered.iter().take(rotate) {plan.insert(*id,hot);}
+            for id in ordered.iter().skip(rotate) {plan.insert(*id,1-hot);}
+        }
+        plan
+    }
     /// Shared rule engine, not a separate mock client. AI attacks are gated by
     /// the same scan memory, LOS, cooldown and attack commands as a human.
     fn step_practice_bots(&mut self){
         if self.phase!=MatchPhase::Fighting || !self.tick.is_multiple_of(5){return;}
         let bots:Vec<u64>=self.players.values().filter(|p|p.bot)
             .map(|p|p.id).collect();
+        // One plan per team and tick: every bot on that team sees the same
+        // deterministic public-pressure and sonar-support decisions.
+        let plans=[self.tactical_lane_plan(0),self.tactical_lane_plan(1)];
         for id in bots {
             let bot=match self.players.get(&id){
                 Some(p) if p.alive()=>p.clone(),_=>continue
@@ -844,10 +925,11 @@ impl Arena {
                 continue;
             }
             // Reaching here means no perceived enemy was attackable this tick.
-            // Deterministic split: slots alternate lanes; the third slot holds
-            // a small offset so same-lane bots never stack on one tile. Only
-            // public units and scan memory drive the push destination.
-            let lane=current.slot%2;
+            // The WBS-09 slot split is only the default: public lane pressure
+            // and this bot's legal sonar memory can rotate it. Same-lane bots
+            // keep a small offset so they never stack on one tile.
+            let lane=*plans.get(current.team_idx())
+                .and_then(|plan|plan.get(&id)).unwrap_or(&(current.slot%2));
             let lane_y=(if lane==0{3.0}else{9.0})+
                 (if current.slot>=2{0.6}else{0.0});
             // When the public core state shows a threat, the lowest-id living
@@ -1669,6 +1751,79 @@ mod tests {
         let frame=serde_json::to_value(a.frame(1).unwrap()).unwrap();
         assert_eq!(frame["enemies"],serde_json::json!([]));
         assert!(!a.known.contains_key(&(1,2)));
+    }
+
+    #[test]
+    fn public_lane_pressure_rotates_bots_to_threatened_lane(){
+        let mut a=practice();
+        let baseline=a.tactical_lane_plan(0);
+        assert_eq!(baseline.get(&1_000_000_001),Some(&1));
+        assert_eq!(baseline.get(&1_000_000_003),Some(&0));
+        let moon=a.units.values().find(|u|
+            u.team=="blue"&&u.kind.starts_with("tower")&&u.lane==1)
+            .unwrap().id;
+        a.units.get_mut(&moon).unwrap().hp=20; // public own-tower damage only
+        let plan=a.tactical_lane_plan(0);
+        assert_eq!(plan.get(&1_000_000_001),Some(&0),
+            "moon-lane bot should cover the calm day lane");
+        assert_eq!(plan.get(&1_000_000_003),Some(&1),
+            "day-lane bot should rotate toward the pressured moon lane");
+        for _ in 0..40 {a.step();}
+        let rotated=a.players.get(&1_000_000_003).unwrap().pos;
+        let covering=a.players.get(&1_000_000_001).unwrap().pos;
+        assert!(rotated.y>7.5,"rotated bot should hold moon lane: {rotated:?}");
+        assert!(covering.y<5.0,"covering bot should reach day lane: {covering:?}");
+        // Moving a hidden enemy hero must not alter a public-state decision.
+        let hidden=1_000_000_000u64;
+        a.players.get_mut(&hidden).unwrap().pos=Point{x:4.0,y:3.0};
+        assert_eq!(a.tactical_lane_plan(0),plan);
+    }
+
+    #[test]
+    fn own_sonar_memory_pulls_nearby_bot_to_enemy_lane(){
+        let mut a=practice();
+        let bot=1_000_000_003u64; // blue slot 2, default day lane
+        let enemy=1_000_000_000u64; // red bot, kept outside sonar range
+        assert_eq!(a.tactical_lane_plan(0).get(&bot),Some(&0));
+        a.players.get_mut(&enemy).unwrap().pos=Point{x:12.0,y:3.0};
+        assert_eq!(a.tactical_lane_plan(0).get(&bot),Some(&0),
+            "hidden enemy coordinates alone must not redirect AI");
+        let start=a.players.get(&bot).unwrap().pos;
+        // Legal memory: only this bot's own last-seen enemy echo is inserted.
+        a.known.insert((bot,enemy),(a.tick+70,LastSeen{
+            id:enemy,name:"红方".into(),hero:"guardian".into(),team:"red".into(),
+            pos:Point{x:3.4,y:9.0},hp:100,max_hp:245,
+            seen_at:a.tick,expires_at:a.tick+70,
+        }));
+        assert_eq!(a.tactical_lane_plan(0).get(&bot),Some(&1));
+        // Identical match without the memory is the control case.
+        let mut control=practice();
+        control.players.get_mut(&enemy).unwrap().pos=Point{x:12.0,y:3.0};
+        for _ in 0..15 {control.step();}
+        let without=control.players.get(&bot).unwrap().pos;
+        for _ in 0..15 {a.step();}
+        let after=a.players.get(&bot).unwrap().pos;
+        assert!(after.y>start.y+0.2 && without.y<start.y-0.3,
+            "sonar memory should hold the bot on the remembered lane: with={after:?} without={without:?}");
+    }
+
+    #[test]
+    fn public_advantage_keeps_bots_pushing_without_rotation(){
+        let mut a=practice();
+        let tower=a.units.values().find(|u|
+            u.team=="red"&&u.kind.starts_with("tower")&&u.lane==0)
+            .unwrap().id;
+        a.units.get_mut(&tower).unwrap().hp=10; // public enemy tower damage
+        let plan=a.tactical_lane_plan(0);
+        assert_eq!(plan.get(&1_000_000_001),Some(&1));
+        assert_eq!(plan.get(&1_000_000_003),Some(&0),
+            "a winning lane must not be abandoned for reinforcement");
+        let pusher=1_000_000_000u64; // red slot 0, day lane
+        let start=a.players.get(&pusher).unwrap().pos;
+        for _ in 0..40 {a.step();}
+        let after=a.players.get(&pusher).unwrap().pos;
+        assert!(after.x<start.x-0.5,
+            "pushing team should keep advancing: {start:?} -> {after:?}");
     }
 
 }
