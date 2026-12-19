@@ -1,6 +1,6 @@
 # 微信小游戏化迁移说明（V0.7 客户端）
 
-> 目标：把 ECHO FRONT 做成可在微信里玩的游戏。用户已确认**复用现有 Rust 权威网关**（`wx.connectSocket` → WSS），不迁到云开发数据库。
+> 目标：把 ECHO FRONT 做成可在微信里玩的游戏。**复用现有 Rust 权威网关**，不迁到云开发数据库；传输层已由 `wx.connectSocket`（WSS）切换为默认 `wx.cloud.connectContainer` 微信云托管私有链路，WSS 保留为回退模式。云托管部署详见 `docs/cloudrun_deployment.md`。
 > 本文只记录已落地的工程事实与未闭环门槛；自动化绿灯不等于真机可玩、无障碍达标或发布成功。
 
 ## 1. 类目与技术选型
@@ -21,7 +21,7 @@ project.config.json                  miniprogramRoot=./，urlCheck=true，appid=
 package.json                        @tencent-ai/workbuddy-analytics
 audio/*.wav                         52 条原创确定性 WAV（1,459,352 字节），与 assets/audio 逐字节一致
 utils/cues.js                       由 tools/sync_minigame_audio.py 从 tools/audio_catalog.json 生成
-utils/net.js                        wx.connectSocket 协议层
+utils/net.js                        双传输协议层：默认 wx.cloud.connectContainer，回退 wx.connectSocket
 utils/audio.js                      InnerAudioContext 优先级播放与有界 ducking
 utils/render.js                     Canvas 2d 辅助战场（只画服务端授权字段）
 pages/index/                        大厅：WSS 地址、房间、英雄、三态、门槛提示、图鉴入口
@@ -56,7 +56,7 @@ pages/gallery/                      52 条音效图鉴（试听）
 
 ## 5. 发布硬门槛（未闭环）
 
-1. **WSS 与合法域名**（WBS-15/31）：真机 `wx.connectSocket` 只接受 `wss://`，域名须在小程序后台登记为 socket 合法域名并完成备案；现有 Rust 服务默认 `ws://127.0.0.1:3000/ws`，需要 TLS 终止层、`ECHO_ALLOWED_ORIGINS` 白名单与公网延迟基准。`ws://` 仅用于开发者工具/局域网联调，客户端会明确提示。
+1. **联网链路**（WBS-31/35）：默认走云托管私有链路，**免域名 ICP 备案、TLS 证书与 socket 合法域名配置**；但需真实 AppID、云托管环境 ID 与云端服务版本（当前未部署，见 `docs/cloudrun_deployment.md`）。回退的 WSS 模式仍要求真机 `wx.connectSocket` 只接受 `wss://`、域名在小程序后台登记为 socket 合法域名并备案，且需要 TLS 终止层、`ECHO_ALLOWED_ORIGINS` 白名单与公网延迟基准。`ws://` 仅用于开发者工具/局域网联调，客户端会明确提示。
 2. **AppID 与绑定**：`project.config.json` 仍是 `touristappid`；需在分享面板绑定已有小程序或创建试用版。
 3. **官方小游戏类目**（WBS-34）：如需以「小游戏」类目发布，须切换到 `game.json`/Canvas 运行时并完成游戏自审、备案与版号流程；当前工程是页面型小程序。
 4. **语音播报与真机无障碍**：需后端合成语音或预录语音资源，并在 TalkBack/读屏与全盲玩家实测中验收。
@@ -71,5 +71,7 @@ pages/gallery/                      52 条音效图鉴（试听）
 - `python -m unittest discover -s tools -p 'test_*.py'`：**61 项通过**（含 `test_minigame_audio.py` 6 项、`test_minigame_project.py` 11 项）。
 - 工程静态校验：严格 JSON、`pages` 四件套齐全、`lazyCodeLoading`、`miniprogramRoot`、本地 `require` 可解析、无浏览器 API / WXML 不支持表达式、`aria-label` 覆盖、analytics 占位符保留、无硬编码 ws://127.0.0.1。
 - `node --check`：全部小程序 JS 语法通过。
+- `tools/test_cloudrun_deploy.py`：云托管部署资产静态一致性（containerPort / Dockerfile / connectContainer / wx.cloud.init / `/ws`）。
+- `cargo test --manifest-path server/Cargo.toml --all-targets`：新增 `PORT` 优先级与微信私有链路头两项单测。
 
 未执行：WorkBuddy 原生校验/编译、微信开发者工具模拟器、真机预览与调试、WSS 真实联调、盲人用户验收、发布提审。这些不以本地绿灯替代。

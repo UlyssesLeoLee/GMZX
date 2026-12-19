@@ -1,0 +1,17 @@
+{
+  "containerPort": 3000,
+  "dockerfilePath": "Dockerfile",
+  "buildDir": "",
+  "minNum": 0,
+  "maxNum": 5,
+  "cpu": 0.5,
+  "mem": 1,
+  "policyType": "cpu",
+  "policyThreshold": 60,
+  "envParams": {
+    "ECHO_HOST": "0.0.0.0",
+    "ECHO_PORT": "3000"
+  },
+  "customLogs": "stdout",
+  "initialDelaySeconds": 5
+}

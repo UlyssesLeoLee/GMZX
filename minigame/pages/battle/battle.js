@@ -36,6 +36,18 @@ Page({
         this._lockedTarget = null;
         this._autoTimer = null;
         var gatewayUrl = decodeURIComponent(options.gateway || '');
+        var transport = decodeURIComponent(options.transport || '');
+        if (transport !== 'cloudrun' && transport !== 'wss') {
+            transport = gatewayUrl ? 'wss' : 'cloudrun';
+        }
+        var cloud = null;
+        if (transport === 'cloudrun') {
+            cloud = {
+                env: decodeURIComponent(options.env || ''),
+                service: decodeURIComponent(options.service || 'echo-front'),
+                path: decodeURIComponent(options.path || '/ws'),
+            };
+        }
         var room = decodeURIComponent(options.room || 'quick');
         var name = decodeURIComponent(options.name || '微信玩家');
         var hero = decodeURIComponent(options.hero || 'lyra');
@@ -44,8 +56,13 @@ Page({
         if (gatewayUrl.indexOf('ws://') === 0) {
             this.setData({ warningText: 'ws:// 仅可用于开发者工具或局域网联调；真机必须使用已备案的 wss:// 域名。' });
         }
+        if (transport === 'cloudrun') {
+            this.setData({ warningText: '云托管私有链路：无需域名备案或 socket 合法域名；正式上架仍需小程序 APP 备案。' });
+        }
 
         this.gateway = net.createGateway({
+            transport: transport,
+            cloud: cloud,
             url: gatewayUrl,
             room: room,
             name: name,

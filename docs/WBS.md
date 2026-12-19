@@ -74,10 +74,11 @@
 |---|---|---|---|---|---|
 | WBS-29 | 微信小游戏客户端工程基线 | 原生小程序工程、基础访问统计、52 条 WAV 与生成式 cue 清单、静态工程校验 | P0 | WBS-08 | 完成（代码级；scaffold + 61 项 Python 回归） |
 | WBS-30 | WSS 权威网关客户端协议层 | join/welcome/seq 单调/resume_token 重连/本地限流/frame·echoes·event 渲染 | P0 | WBS-29 | 完成（代码级；真机联调待 WBS-31） |
-| WBS-31 | WSS/TLS 生产入口与合法域名 | 备案域名、TLS 终止、socket 合法域名、Origin 白名单、公网延迟基准 | P0 | WBS-15 | 待办 |
+| WBS-31 | WSS/TLS 生产入口与合法域名 | 备案域名、TLS 终止、socket 合法域名、Origin 白名单、公网延迟基准 | P0 | WBS-15 | 保留为回退主线（WBS-35 云托管私有链路已替代主路径，回退时仍需闭环） |
 | WBS-32 | 小游戏语音播报与真机无障碍 | 系统 TTS 缺失补偿、aria 语义、TalkBack/读屏与全盲玩家真机验收 | P0 | WBS-12, WBS-25 | 部分（文字 + aria 降级；无系统 TTS，真机未执行） |
 | WBS-33 | 音频包体与混音真机验收 | 主包 ≤2MB、CDN/分包策略、P0 ducking 与拥挤场景真机听测 | P1 | WBS-23 | 部分（1.46MB WAV 入包 + 工程层 ducking） |
 | WBS-34 | 官方小游戏类目与发布流水线 | game.json/Canvas 类目、自审/版号、AppID 绑定、体验版/正式版 | P0 | WBS-20 | 待办（当前为页面型小程序工程，非官方小游戏类目） |
+| WBS-35 | 微信云托管私有链路部署 | `connectContainer` 客户端、`Dockerfile` + `container.config.json` 容器、PORT/私有链路头适配、部署手册与静态护栏；云端环境/版本/流量由控制台完成 | P0 | WBS-30 | 部分（工程与部署资产就绪；真实云托管部署与真机联调未执行，内测期零备案、上架前须小程序 APP 备案） |
 
 ## 首批推进记录
 
@@ -141,3 +142,12 @@
 - WBS-30：`utils/net.js`（join 首包、seq 单调、welcome 的 last_seq、resume_token 断线重连、12 条/秒本地限流）、`utils/audio.js`（P0 抢占 + 700ms ducking）、`utils/render.js`（仅授权字段 Canvas）、大厅/对局/图鉴三页；对局支持 ready / move / rotate / scan / attack / skill / buy / ping 与连续前进、回声目标锁定。
 - 验证：Python unittest **61 项通过**（含 6 项音频包、11 项原生工程静态校验）；`node --check` 全部小程序 JS 通过；`sync_minigame_audio.py --check` 52 条 SHA 一致。未执行原生编译、IDE 模拟器、真机与 WSS 联调。
 - 明确边界与门槛写入 `docs/wechat_minigame.md`：当前是页面型小程序工程而非官方小游戏类目；WSS 备案域名、AppID、系统 TTS 补偿、真机无障碍、独立审核与发布冻结仍未闭环，不以工程绿灯替代。
+
+## 第六批推进记录（微信云托管部署）
+
+- 用户确认改走微信云托管：以 `wx.cloud.connectContainer` 私有链路替代「备案域名 + TLS + socket 合法域名」主线，Rust 权威网关整体迁入容器，协议层保持不变。
+- WBS-35：`server/src/bin/server.rs` 新增 `resolve_port`（`PORT` → `ECHO_PORT` → 3000）与 `wx_private_link`（`x-wx-source` / `x-wx-openid` 跳过浏览器 Origin 白名单）及 2 项单测；`server/Dockerfile` 改为 `0.0.0.0:3000` + `--locked` 构建；新增 `server/container.config.json`（`containerPort: 3000`）、`server/.dockerignore`。
+- 客户端：`utils/net.js` 支持 `cloudrun` / `wss` 双传输并复用同一 `attach(socketTask)`；`app.js` 初始化 `wx.cloud`；大厅新增连接方式切换与 env/service/path 配置；对局页透传云托管参数。协议不变（join / seq / last_seq / resume_token / 12 条每秒限流）。
+- 新增 `docs/cloudrun_deployment.md`（控制台部署步骤、备案口径、参数映射、未闭环项）与 `tools/test_cloudrun_deploy.py`（7 项静态一致性护栏）；`docs/wechat_minigame.md` 与 WBS H 阶段同步更新，WBS-31 标为回退主线。
+- 本地验证：Python unittest **68 项通过**（含 7 项云托管护栏）、`node --check` 全部 JS 通过、Rust 测试 **46 项通过**（lib 41 + bin 5）、Clippy `-D warnings` 通过、52 条 WAV 校验通过。
+- 未执行：微信云托管控制台创建环境 / 新建版本 / 分配流量、真机 `connectContainer` 联调、六客户端真实对战、正式上架前小程序 APP 备案。云端部署需真实 AppID 与环境 ID，不能由本地静态护栏替代。

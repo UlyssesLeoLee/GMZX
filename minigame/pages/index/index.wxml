@@ -2,12 +2,27 @@
     <view class="card">
         <text class="title">共鸣战线 · ECHO FRONT</text>
         <text class="subtitle">音频优先 3v3 MOBA · 微信小游戏客户端（原生小程序工程）</text>
-        <view class="notice">真机只能用 wss://，且域名必须在小程序后台登记为 socket 合法域名并完成备案。当前 Rust 网关默认是 ws://127.0.0.1:3000/ws，需先部署 TLS/WSS 入口（WBS-15）。开发者工具可临时关闭域名校验用于联调。</view>
+        <view class="notice">默认走微信云托管私有链路（wx.cloud.connectContainer）：真机无需 wss:// 域名，也不用配置 socket 合法域名与 ICP 备案。切换到「自配 WSS 网关」时才需要已备案的 wss:// 域名与后台合法域名登记。内测期不要求备案，正式上架前须完成小程序 APP 备案（WBS-31）。</view>
     </view>
 
     <view class="card">
         <text class="section-title">权威网关与房间</text>
-        <input class="field" value="{{gatewayUrl}}" data-field="gatewayUrl" bindinput="onFieldInput" placeholder="wss://your-domain/ws" aria-label="权威网关 WSS 地址" />
+
+        <text class="section-title room-label">连接方式</text>
+        <view class="option-row">
+            <view class="option {{mode === item.key ? 'option-active' : ''}}" wx:for="{{transports}}" wx:key="key" data-key="{{item.key}}" bindtap="chooseTransport" aria-label="{{item.label}}" aria-role="button">
+                <text>{{item.label}}</text>
+            </view>
+        </view>
+
+        <block wx:if="{{mode === 'cloudrun'}}">
+            <input class="field" value="{{cloudEnv}}" data-field="cloudEnv" bindinput="onFieldInput" placeholder="微信云托管环境 ID（env）" aria-label="微信云托管环境 ID" />
+            <input class="field" value="{{cloudService}}" data-field="cloudService" bindinput="onFieldInput" placeholder="服务名，默认 echo-front" aria-label="云托管服务名" />
+            <input class="field" value="{{cloudPath}}" data-field="cloudPath" bindinput="onFieldInput" placeholder="WebSocket 路径，默认 /ws" aria-label="云托管 WebSocket 路径" />
+        </block>
+        <block wx:else>
+            <input class="field" value="{{gatewayUrl}}" data-field="gatewayUrl" bindinput="onFieldInput" placeholder="wss://your-domain/ws" aria-label="权威网关 WSS 地址" />
+        </block>
         <input class="field" value="{{name}}" data-field="name" bindinput="onFieldInput" placeholder="昵称（最多 22 字）" aria-label="玩家昵称" />
 
         <text class="section-title room-label">房间</text>
@@ -30,12 +45,12 @@
     </view>
 
     <view class="card" wx:if="{{viewState === 'loading'}}">
-        <text class="section-title">正在校验网关配置</text>
+        <text class="section-title">正在校验连接配置</text>
         <text class="section-text">请稍候。</text>
     </view>
     <view class="card" wx:elif="{{viewState === 'empty'}}">
         <text class="section-title">尚未配置网关</text>
-        <text class="section-text">填写已备案的 wss:// 地址后即可进入对局；未配置时不会伪造连接。</text>
+        <text class="section-text">填写云托管环境 ID，或切换模式后填写已备案的 wss:// 地址；未配置时不会伪造连接。</text>
         <button class="secondary-button" bindtap="handleRetry" aria-label="返回配置">返回配置</button>
     </view>
     <view class="card configuration-error" wx:elif="{{viewState === 'error'}}">

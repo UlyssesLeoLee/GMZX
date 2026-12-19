@@ -44,6 +44,16 @@ fn limit_name(name:&str)->String{
         .take(22).collect::<String>();
     if trimmed.is_empty() {"匿名英雄".into()}else{trimmed}
 }
+/// WeChat CloudRun injects PORT; local playtests use ECHO_PORT, then 3000.
+fn resolve_port(port_var:Option<String>,echo_var:Option<String>)->Result<u16,std::num::ParseIntError>{
+    port_var.or(echo_var).unwrap_or_else(||"3000".into()).parse::<u16>()
+}
+/// The connectContainer private link carries WeChat identity headers, so the
+/// browser Origin allowlist (which only guards public browser upgrades) does
+/// not apply to it. Plain public upgrades still need an explicit allowlist.
+fn wx_private_link(headers:&HeaderMap)->bool{
+    headers.contains_key("x-wx-source")||headers.contains_key("x-wx-openid")
+}
 fn parse_command(message:ClientMessage)->Option<(u64,Command)>{
     match message {
         ClientMessage::Ready{seq}=>Some((seq,Command::Ready)),
@@ -65,7 +75,8 @@ fn parse_command(message:ClientMessage)->Option<(u64,Command)>{
 async fn ws_handler(ws:WebSocketUpgrade, State(state):State<ServerState>,
                     headers:HeaderMap)->Result<impl IntoResponse,StatusCode> {
     // Browsers must be explicitly allowlisted. Native clients typically omit Origin.
-    if let Some(origin)=headers.get(header::ORIGIN) {
+    if !wx_private_link(&headers)
+        && let Some(origin)=headers.get(header::ORIGIN) {
         let origin=origin.to_str().map_err(|_|StatusCode::FORBIDDEN)?;
         let allowed=std::env::var("ECHO_ALLOWED_ORIGINS").unwrap_or_default();
         if !allowed.split(',').any(|entry|!entry.is_empty()&&entry.trim()==origin){
@@ -260,8 +271,7 @@ fn advance_room(idle:&mut u32,arena:&mut Arena){
 }
 #[tokio::main]
 async fn main()->Result<(),Box<dyn std::error::Error>>{
-    let port=std::env::var("ECHO_PORT").unwrap_or_else(|_|"3000".into())
-        .parse::<u16>()?;
+    let port=resolve_port(std::env::var("PORT").ok(),std::env::var("ECHO_PORT").ok())?;
     let state=ServerState{
         rooms:Arc::new(Mutex::new(BTreeMap::new())),
         ids:Arc::new(AtomicU64::new(1)),
@@ -290,7 +300,7 @@ async fn main()->Result<(),Box<dyn std::error::Error>>{
     let host=std::env::var("ECHO_HOST").unwrap_or_else(|_|"127.0.0.1".into());
     let address:SocketAddr=format!("{host}:{port}").parse()?;
     let listener=TcpListener::bind(address).await?;
-    println!("ECHO FRONT guest server on {address}; for LAN use ECHO_HOST=0.0.0.0; never expose directly to internet.");
+    println!("ECHO FRONT guest server on {address}; CloudRun sets ECHO_HOST=0.0.0.0 and PORT/ECHO_PORT; never expose directly to internet.");
     axum::serve(listener,app).await?;
     Ok(())
 }
@@ -305,6 +315,25 @@ mod tests{
             r#"{"type":"move","seq":10,"forward":1,"strafe":0}"#).unwrap();
         assert!(matches!(parse_command(p),Some((10,Command::Move{..}))));
         assert_eq!(limit_name("\n  \u{0}测试  "), "测试");
+    }
+    #[test]
+    fn cloudrun_port_precedence_and_validation(){
+        assert_eq!(resolve_port(Some("80".into()),Some("3000".into())).unwrap(),80);
+        assert_eq!(resolve_port(None,Some("34021".into())).unwrap(),34021);
+        assert_eq!(resolve_port(None,None).unwrap(),3000);
+        assert!(resolve_port(Some("not-a-port".into()),None).is_err());
+    }
+    #[test]
+    fn wechat_private_link_headers_bypass_only_browser_origin_check(){
+        let mut private=HeaderMap::new();
+        private.insert("x-wx-source", "wechat".parse().unwrap());
+        assert!(wx_private_link(&private));
+        let mut identified=HeaderMap::new();
+        identified.insert("x-wx-openid", "openid".parse().unwrap());
+        assert!(wx_private_link(&identified));
+        let mut browser=HeaderMap::new();
+        browser.insert(header::ORIGIN, "https://example.com".parse().unwrap());
+        assert!(!wx_private_link(&browser));
     }
     #[test]
     fn empty_waiting_lobby_still_reclaims_abandoned_seats(){

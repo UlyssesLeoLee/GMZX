@@ -26,6 +26,15 @@ cargo run --bin echo-front-server
 
 运行 `cargo test --all-targets`、`cargo clippy --all-targets -- -D warnings`，CI另构建 release 二进制并执行 `tools/test_ws_gateway.py` 两位真实WebSocket客户端的联机集成测试。涵盖加入、准备、竞技开始、主动声呐、重放拒绝和断线重连。测试通过不等于六台真实移动设备、复杂网络或盲人体验验证通过。
 
+## 微信云托管部署（CloudRun）
+
+`Dockerfile` 与 `container.config.json` 已按微信云托管约定配置：容器监听 `0.0.0.0:3000`（`containerPort: 3000`），由 `wx.cloud.connectContainer` 通过微信私有链路访问 `/ws`，无需公网域名、ICP 备案、TLS 证书或 socket 合法域名配置。
+
+- 端口优先级：`PORT`（平台注入）→ `ECHO_PORT`（本配置为 3000）→ 3000；`ECHO_HOST` 默认 `127.0.0.1`，容器内由 `ENV ECHO_HOST=0.0.0.0` 覆盖。
+- `ws_handler` 对带 `x-wx-source` / `x-wx-openid` 的私有链路跳过浏览器 Origin 白名单；普通公网 WebSocket 升级仍受 `ECHO_ALLOWED_ORIGINS` 限制。
+- 上传 `server/` 目录（含 `Dockerfile`、`container.config.json`、`Cargo.lock`、`src/`）到云托管服务，服务名与客户端 `service` 参数一致，路径固定 `/ws`；健康检查为 `GET /health`。
+- 详细控制台步骤见 `docs/cloudrun_deployment.md`。本地联调仍可用 `ECHO_PORT=34021 cargo run --bin echo-front-server`。
+
 ## V0.4 队列与听觉规则
 
 `room=quick` 为本机快速3v3队列，服务器自动选取尚未开始、未满6人的队列；6个席位均准备才开战。手动房间保留2人即可开始的低人数测试模式。新增被墙体遮挡敌人不可探测、空探测确认、攻击先侦察、1米内真实接触听觉提示、超时平局、公平队伍 Ping、废弃等待席位释放及兵线生命周期上限。发布前仍需安全认证与盲人实机验证。
