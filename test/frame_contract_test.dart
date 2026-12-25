@@ -50,9 +50,9 @@ void main(){
     });
     expect(event.keys.toSet(),{'type','data'});
     expect((event['data'] as Map).keys.toSet(),eventFields.toSet());
-    final welcome=projectPacket(<String,dynamic>{
-      'type':'welcome','player_id':1,'resume_token':'t','secret':'leak',
-    });
+    final welcome=projectPacket(skeleton(welcomeFields)
+      ..['type']='welcome'..['player_id']=1..['resume_token']='t'
+      ..['secret']='leak');
     expect(welcome.keys.toSet(),welcomeFields.toSet());
     expect(welcome['secret'],isNull);
   });
