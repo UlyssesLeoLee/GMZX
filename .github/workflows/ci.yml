@@ -153,6 +153,16 @@ jobs:
             sleep 1
           done
           timeout 180s python3 tools/test_ws_gateway.py --port 34011
+      - name: Real core-destruction settlement E2E
+        run: |
+          ECHO_PORT=34012 server/target/release/echo-front-server >/tmp/echo-front-core-gateway.log 2>&1 &
+          GAME_PID=$!
+          trap 'kill $GAME_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:34012/health >/dev/null; then break; fi
+            sleep 1
+          done
+          timeout 160s python3 tools/test_core_destruction_e2e.py --port 34012
       - name: Upload Linux game gateway
         uses: actions/upload-artifact@v4
         with:

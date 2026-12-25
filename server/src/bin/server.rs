@@ -7,7 +7,10 @@ use axum::{
     routing::get,
     Json, Router,
 };
-use echo_front_authority::online::{Arena, Command, MatchPhase};
+use echo_front_authority::online::{
+    Arena, Command, Echo, Event, Frame, LastSeen, MatchPhase, Player, Point,
+    ScoreLine, Unit,
+};
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -53,6 +56,133 @@ fn resolve_port(port_var:Option<String>,echo_var:Option<String>)->Result<u16,std
 /// not apply to it. Plain public upgrades still need an explicit allowlist.
 fn wx_private_link(headers:&HeaderMap)->bool{
     headers.contains_key("x-wx-source")||headers.contains_key("x-wx-openid")
+}
+/// Explicit outbound allowlist (defense in depth for R1-06).
+/// The authority filters hidden enemies, but the gateway additionally projects
+/// every outbound packet onto these fixed fields. Any future internal field
+/// added to `Frame`/`Player`/`Event` cannot reach a client by accident.
+mod outbound {
+    use super::{Echo, Event, Frame, LastSeen, Player, Point, ScoreLine, Unit};
+    use serde_json::{Value, json};
+    #[cfg(test)]
+    use serde_json::Map;
+
+    #[cfg(test)]
+    pub const FRAME_FIELDS: &[&str] = &[
+        "tick", "phase", "winner", "finish_reason", "scoreboard", "me",
+        "allies", "enemies", "units", "altar", "altar_team", "altar_progress",
+        "elapsed_seconds", "players_connected", "ready_count",
+        "required_players", "cooldowns", "attack_cooldown", "scan_cooldown",
+    ];
+    #[cfg(test)]
+    pub const PLAYER_FIELDS: &[&str] = &[
+        "id", "name", "team", "hero", "pos", "facing", "hp", "max_hp",
+        "level", "gold", "kills", "deaths", "ready", "connected", "bot",
+        "bonus", "armor_rank", "sonar_rank",
+    ];
+    #[cfg(test)]
+    pub const UNIT_FIELDS: &[&str] = &[
+        "id", "kind", "team", "pos", "hp", "max_hp", "lane",
+    ];
+    #[cfg(test)]
+    pub const LAST_SEEN_FIELDS: &[&str] = &[
+        "id", "name", "hero", "team", "pos", "hp", "max_hp",
+        "seen_at", "expires_at",
+    ];
+    #[cfg(test)]
+    pub const SCORE_FIELDS: &[&str] = &[
+        "id", "name", "team", "hero", "kills", "deaths", "gold", "level",
+    ];
+    #[cfg(test)]
+    pub const EVENT_FIELDS: &[&str] = &["cue", "text", "priority"];
+    #[cfg(test)]
+    pub const ECHO_FIELDS: &[&str] = &[
+        "kind", "label", "distance", "angle", "delay_ms", "target_id", "team",
+    ];
+
+    fn point(p: Point) -> Value { json!({ "x": p.x, "y": p.y }) }
+    pub fn player(p: &Player) -> Value {
+        json!({
+            "id": p.id, "name": p.name, "team": p.team, "hero": p.hero,
+            "pos": point(p.pos), "facing": p.facing, "hp": p.hp,
+            "max_hp": p.max_hp, "level": p.level, "gold": p.gold,
+            "kills": p.kills, "deaths": p.deaths, "ready": p.ready,
+            "connected": p.connected, "bot": p.bot, "bonus": p.bonus,
+            "armor_rank": p.armor_rank, "sonar_rank": p.sonar_rank,
+        })
+    }
+    fn unit(u: &Unit) -> Value {
+        json!({
+            "id": u.id, "kind": u.kind, "team": u.team, "pos": point(u.pos),
+            "hp": u.hp, "max_hp": u.max_hp, "lane": u.lane,
+        })
+    }
+    fn last_seen(s: &LastSeen) -> Value {
+        json!({
+            "id": s.id, "name": s.name, "hero": s.hero, "team": s.team,
+            "pos": point(s.pos), "hp": s.hp, "max_hp": s.max_hp,
+            "seen_at": s.seen_at, "expires_at": s.expires_at,
+        })
+    }
+    fn score(s: &ScoreLine) -> Value {
+        json!({
+            "id": s.id, "name": s.name, "team": s.team, "hero": s.hero,
+            "kills": s.kills, "deaths": s.deaths, "gold": s.gold,
+            "level": s.level,
+        })
+    }
+    pub fn frame(f: &Frame) -> Value {
+        json!({
+            "tick": f.tick, "phase": f.phase, "winner": f.winner,
+            "finish_reason": f.finish_reason,
+            "scoreboard": f.scoreboard.iter().map(score).collect::<Vec<_>>(),
+            "me": player(&f.me),
+            "allies": f.allies.iter().map(player).collect::<Vec<_>>(),
+            "enemies": f.enemies.iter().map(last_seen).collect::<Vec<_>>(),
+            "units": f.units.iter().map(unit).collect::<Vec<_>>(),
+            "altar": point(f.altar), "altar_team": f.altar_team,
+            "altar_progress": f.altar_progress,
+            "elapsed_seconds": f.elapsed_seconds,
+            "players_connected": f.players_connected,
+            "ready_count": f.ready_count,
+            "required_players": f.required_players,
+            "cooldowns": f.cooldowns,
+            "attack_cooldown": f.attack_cooldown,
+            "scan_cooldown": f.scan_cooldown,
+        })
+    }
+    pub fn event(e: &Event) -> Value {
+        json!({ "cue": e.cue, "text": e.text, "priority": e.priority })
+    }
+    pub fn echoes(list: &[Echo]) -> Vec<Value> {
+        list.iter().map(|e| json!({
+            "kind": e.kind, "label": e.label, "distance": e.distance,
+            "angle": e.angle, "delay_ms": e.delay_ms,
+            "target_id": e.target_id, "team": e.team,
+        })).collect()
+    }
+    /// Test helper: sorted keys of a JSON object.
+    #[cfg(test)]
+    pub fn sorted_keys(v: &Value) -> Vec<&str> {
+        match v {
+            Value::Object(map) => {
+                let mut keys: Vec<&str> = map.keys().map(String::as_str).collect();
+                keys.sort_unstable();
+                keys
+            }
+            _ => Vec::new(),
+        }
+    }
+    #[cfg(test)]
+    pub fn sorted_const<'a>(fields: &[&'a str]) -> Vec<&'a str> {
+        let mut out = fields.to_vec();
+        out.sort_unstable();
+        out
+    }
+    #[cfg(test)]
+    pub fn as_map(v: &Value) -> &Map<String, Value> {
+        v.as_object().expect("JSON object")
+    }
 }
 fn parse_command(message:ClientMessage)->Option<(u64,Command)>{
     match message {
@@ -232,7 +362,8 @@ async fn connection(stream:WebSocket,state:ServerState){
                 match result{
                     Ok(echoes)=>{
                         if is_scan&&send_json(&mut write,
-                            json!({"type":"echoes","seq":seq,"returns":echoes})).await.is_err(){break;}
+                            json!({"type":"echoes","seq":seq,
+                                "returns":outbound::echoes(&echoes)})).await.is_err(){break;}
                     }
                     Err(err)=>{
                         if send_json(&mut write,json!({"type":"error",
@@ -247,11 +378,11 @@ async fn connection(stream:WebSocket,state:ServerState){
                 };
                 if let Some(frame)=frame
                     && send_json(&mut write,json!({"type":"frame",
-                        "data":frame})).await.is_err(){break;}
+                        "data":outbound::frame(&frame)})).await.is_err(){break;}
                 let mut failure=false;
                 for event in events{
                     if send_json(&mut write,json!({"type":"event",
-                        "data":event})).await.is_err(){failure=true;break;}
+                        "data":outbound::event(&event)})).await.is_err(){failure=true;break;}
                 }
                 if failure{break;}
             }
@@ -357,5 +488,47 @@ mod tests{
         for _ in 0..100{advance_room(&mut idle,&mut a);}
         assert_eq!(idle,100);
         assert_eq!(a.tick,original);
+    }
+    /// The gateway projection must match the authority's public struct fields
+    /// exactly: no internal field leaks, no authorized field is dropped.
+    #[test]
+    fn outbound_projection_matches_public_contract_without_internal_fields(){
+        let mut a=Arena::new();
+        a.join(1,"蓝方".into(),"lyra","token1".into()).unwrap();
+        a.join(2,"红方".into(),"guardian","token2".into()).unwrap();
+        a.command(1,1,Command::Ready).unwrap();
+        a.command(2,1,Command::Ready).unwrap();
+        let frame=a.frame(1).unwrap();
+        let wire=outbound::frame(&frame);
+        let derived=serde_json::to_value(&frame).unwrap();
+        assert_eq!(outbound::sorted_keys(&wire),outbound::sorted_const(outbound::FRAME_FIELDS));
+        assert_eq!(outbound::sorted_keys(&wire),outbound::sorted_keys(&derived));
+        assert_eq!(outbound::sorted_keys(&outbound::as_map(&wire)["me"]),
+            outbound::sorted_const(outbound::PLAYER_FIELDS));
+        assert_eq!(outbound::sorted_keys(&outbound::as_map(&wire)["me"]),
+            outbound::sorted_keys(&serde_json::to_value(&frame.me).unwrap()));
+        for (key,expected) in [("allies",outbound::PLAYER_FIELDS),
+            ("units",outbound::UNIT_FIELDS),("enemies",outbound::LAST_SEEN_FIELDS),
+            ("scoreboard",outbound::SCORE_FIELDS)] {
+            for row in outbound::as_map(&wire)[key].as_array().unwrap() {
+                assert_eq!(outbound::sorted_keys(row),outbound::sorted_const(expected));
+            }
+        }
+        let text=wire.to_string();
+        for forbidden in ["secret","next_move","next_attack","next_scan",
+            "next_ping","revive_at","disconnected_at","disconnected"] {
+            assert!(!text.contains(forbidden),"internal field leaked: {forbidden}");
+        }
+        let event=Event{cue:"recon_contact".into(),text:"测试事件".into(),priority:1};
+        let event_wire=outbound::event(&event);
+        assert_eq!(outbound::sorted_keys(&event_wire),outbound::sorted_const(outbound::EVENT_FIELDS));
+        assert_eq!(outbound::sorted_keys(&event_wire),
+            outbound::sorted_keys(&serde_json::to_value(&event).unwrap()));
+        let echo=Echo{kind:"hero".into(),label:"回声".into(),distance:3.0,
+            angle:0.5,delay_ms:100,target_id:Some(7),team:Some("red".into())};
+        let echo_wire=outbound::echoes(std::slice::from_ref(&echo))[0].clone();
+        assert_eq!(outbound::sorted_keys(&echo_wire),outbound::sorted_const(outbound::ECHO_FIELDS));
+        assert_eq!(outbound::sorted_keys(&echo_wire),
+            outbound::sorted_keys(&serde_json::to_value(&echo).unwrap()));
     }
 }

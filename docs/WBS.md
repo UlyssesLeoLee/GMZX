@@ -59,7 +59,7 @@
 
 | 编号 | 任务 | 交付物 / 验收标准 | 优先级 | 依赖 | 状态 |
 |---|---|---|---|---|---|
-| WBS-21 | 消除非声学信息泄漏 | 序列化 Frame/Event 不含未侦测敌方信息；团队信号不跨队；回声无目标身份 | P0 | WBS-08 | 完成（Arena 序列化层；网关/客户端层未覆盖） |
+| WBS-21 | 消除非声学信息泄漏 | 序列化 Frame/Event 不含未侦测敌方信息；团队信号不跨队；回声无目标身份 | P0 | WBS-08 | 完成（Arena 序列化层 + 网关出站白名单 + 小程序/Flutter 客户端字段契约 + 真实 WS 逐字段 E2E） |
 | WBS-22 | HRTF / 距离衰减 / 墙体反射 | 可验证空间音频实现与盲听边界说明 | P1 | WBS-14 | 部分（ITD/ILD 原型已交付；未集成 Flutter，非真实 HRTF） |
 | WBS-23 | 音效优先级 / 混音 / 紧急警报 | 动态闪避、响度一致性、紧急通道不被抢占 | P1 | WBS-22 | 部分（纯 Dart 策略 + 有界 ducking + 错误去重；专业混音/盲听仍待） |
 | WBS-24 | AI 队友协作与对手适应 | 仅用公开/合法感知信息调整分路与目标；保留公平性回归 | P1 | WBS-09 | 完成（公开压力/声呐记忆适应；非真人对局验证） |
@@ -101,7 +101,7 @@
 
 | 用户要求 | 对应 WBS | 当前覆盖 | 剩余缺口 / 判定 |
 |---|---|---|---|
-| 消除所有非声学信息泄漏，保证明眼人与盲人竞技公平 | WBS-21 | 代码级完成：序列化审计覆盖 Frame/Event/回声，修复 join 跨队 team_ping 广播 | 网关 WS 序列化与客户端渲染层未覆盖；视觉等价信息与音频可见性仍需逐字段复核 |
+| 消除所有非声学信息泄漏，保证明眼人与盲人竞技公平 | WBS-21 | 代码级全链路闭环：Arena 序列化 + 网关出站白名单投影 + 小程序/Flutter 客户端入口投影 + 17 条真实 WS E2E 逐字段校验 | 视觉等价信息与音频可见性仍需真人盲测；本地 loopback 不代表公网安全 |
 | 实现 HRTF 空间音频、距离衰减及墙体反射 | WBS-22 | 部分：服务端有墙体遮挡/绕射；已交付 ITD/ILD + 距离衰减 + 反射延迟的 Python 原型与 10 项测试 | 原型不是真实 HRTF，未集成 Flutter；生产需真实 HRTF 数据、盲听评估与混音验收 |
 | 完善音效优先级、混音和紧急警报机制 | WBS-23 | 代码级完成：纯 Dart 优先级策略 + 有界 ducking + 重复错误抑制，接入 GameAudio/online_battle | 动态闪避、峰值/响度一致性、多声部拥挤可辨识率未验证；需真机混音与盲听测试 |
 | 实现 AI 队友战术协作与敌方策略适应 | WBS-24 | 代码级完成：WBS-09 分路/目标/回防 + WBS-24 公开压力与声呐记忆适应 | 未经过真人对局策略验证；仍须在所有改动后保持隐藏信息公平性回归 |
@@ -162,3 +162,11 @@
 - 实测：`--check` 通过、`--dry-run` 输出完整计划、`--zip` 生成 `dist/echo-front-server.zip`（41,501 字节 / 8 个文件）；`dist/` 已加入 `.gitignore`。
 - 剩余唯一人工动作：真实 AppID + 云托管控制台「设置 → CLI 密钥」管理员扫码生成的私钥，随后 `WXCLOUD_APPID=... WXCLOUD_PRIVATE_KEY=... python tools/cloudrun_deploy.py` 一条命令完成部署。
 - CI run `50473181821`：audio / rust / flutter / widget-tests / android **五项全绿**（audio 作业已包含新增的 `cloudrun_deploy.py --check`）。
+
+## 第八批推进记录（全链路字段契约 + 真实摧毁结算）
+
+- 目标：闭合 V0.7 审核的两项工程开放风险 R1-06（网关/客户端层字段级审计缺口）与 R3-08（结算仅覆盖 90s 弃权）。
+- R1-06：新增 `tools/wire_contract.json` 作为网关出站、小程序与 Flutter 客户端共享的字段白名单；`server/src/bin/server.rs::outbound` 在真实发送路径逐层投影 `frame`/`event`/`echoes` 并附 Rust 契约单测（校验投影键集合与公共结构体字段完全一致且不含 `secret`/`next_*`/`revive_at` 等内部字段）；`minigame/utils/frame_contract.js` + `minigame/utils/net.js` 与 `lib/online/frame_contract.dart` + `lib/online/online_battle.dart` 在解析入口二次投影；`tools/test_field_contract.py`（5 项）跨三引擎校验白名单一致性并实测投影丢弃伪造泄漏字段；`tools/test_ws_gateway.py::scenario_wire_field_contract` 对真实 WS 包逐字段校验。
+- R3-08：新增 `tools/test_core_destruction_e2e.py`，六客户端全程在线，蓝方用合法 `move`/`attack`/`skill` 经两座红塔摧毁敌方核心，断言 `finish_reason=core`、`winner=blue`、scoreboard、蓝方 `victory` 与红方 `defeat` 结算语音事件；`.github/workflows/ci.yml` rust 作业新增独立步骤（端口 34012，超时 160s）。`server/src/online.rs` 的 `actual_commands_can_destroy_tower_and_core` 同步补 P0 victory 事件断言。
+- 本地验证：Python unittest **75 项通过**；Rust 测试 **47 项通过**（lib 41 + bin 6）；Clippy `-D warnings` 通过；52 条 WAV 校验、小程序音频同步与云托管离线预检通过；全部小程序 JS `node --check` 通过；真实 WS 网关 E2E **17 条 PASS**；真实摧毁结算 E2E **PASS**（约 79s）。
+- 边界：Dart 新增 `test/frame_contract_test.dart` 需由 CI 复核；E2E 均为本地 loopback，非公网或真机。R2-04/R2-06/R2-07/R3-07 与真人盲测、生产鉴权、独立人工审核仍为发布阻塞项，不因本批绿灯关闭。

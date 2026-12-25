@@ -434,6 +434,82 @@ def scenario_full_match_to_settlement(port):
                 pass
 
 
+def scenario_wire_field_contract(port):
+    """R1-06: every live WS packet obeys the cross-engine outbound allowlist."""
+    import pathlib
+    check_deadline()
+    contract = json.loads(pathlib.Path(__file__).with_name(
+        "wire_contract.json").read_text(encoding="utf-8"))
+    hidden = ("secret", "next_move", "next_attack", "next_scan",
+              "next_ping", "revive_at", "disconnected_at", "hidden_")
+
+    def assert_keys(obj, expected, label):
+        assert set(obj) == set(expected), (label, sorted(obj), sorted(expected))
+
+    def check_frame(data):
+        assert_keys(data, contract["frame"], "frame")
+        assert_keys(data["me"], contract["player"], "frame.me")
+        assert_keys(data["altar"], contract["point"], "frame.altar")
+        for key, fields in (("allies", "player"), ("enemies", "last_seen"),
+                            ("units", "unit"), ("scoreboard", "score")):
+            for row in data[key]:
+                assert_keys(row, contract[fields], "frame." + key)
+                if "pos" in row:
+                    assert_keys(row["pos"], contract["point"], "frame." + key + ".pos")
+
+    a = Client(port)
+    b = Client(port)
+    try:
+        a.send({"type": "join", "room": "wire-contract", "name": "契约甲",
+                "hero": "lyra", "resume_token": None})
+        wa = a.until("welcome")
+        assert_keys(wa, contract["welcome"], "welcome")
+        b.send({"type": "join", "room": "wire-contract", "name": "契约乙",
+                "hero": "guardian", "resume_token": None})
+        wb = b.until("welcome")
+        assert_keys(wb, contract["welcome"], "welcome")
+        a.send({"type": "ready", "seq": 1})
+        b.send({"type": "ready", "seq": 1})
+        for c in (a, b):
+            c.until("frame", lambda p: p["data"]["phase"] == "fighting")
+        a.send({"type": "scan", "seq": 2})
+        a.send({"type": "ping", "seq": 3, "call": "help"})
+        a.send({"type": "rotate", "seq": 4, "steps": 1})
+        a.send({"type": "attack", "seq": 5})
+        counts = {"frame": 0, "event": 0, "echoes": 0}
+        end = time.monotonic() + 5
+        while time.monotonic() < end and (counts["frame"] < 5 or
+                                          counts["event"] < 2 or counts["echoes"] < 1):
+            check_deadline()
+            packet = a.recv()
+            typ = packet.get("type")
+            if typ == "frame":
+                check_frame(packet["data"])
+            elif typ == "event":
+                assert_keys(packet["data"], contract["event"], "event")
+            elif typ == "echoes":
+                assert_keys(packet, {"type", "seq", "returns"}, "echoes")
+                for row in packet["returns"]:
+                    assert_keys(row, contract["echo"], "echoes.returns")
+            elif typ == "error":
+                assert_keys(packet, contract["error"], "error")
+            else:
+                raise AssertionError("unexpected packet type: " + str(typ))
+            raw = json.dumps(packet, ensure_ascii=False)
+            for token in hidden:
+                assert token not in raw, "internal field exposed: " + token
+            if typ in counts:
+                counts[typ] += 1
+        assert counts["frame"] >= 5 and counts["event"] >= 2 and counts["echoes"] >= 1, counts
+        print("PASS: live WS frame/event/echoes strictly match the shared field allowlist")
+    finally:
+        for c in (a, b):
+            try:
+                c.close()
+            except OSError:
+                pass
+
+
 def main(port):
     global _DEADLINE
     _DEADLINE = time.monotonic() + DEADLINE_SECONDS
@@ -587,6 +663,7 @@ def main(port):
             binary.close()
         print("PASS: rejected-sequence replay, invalid-protocol throttling, reconnect and 6-player match")
         # WBS-26: 对抗式 E2E —— 重放、伪造目标、畸形帧突发、完整对局结算。
+        scenario_wire_field_contract(port)
         scenario_replay_and_fake_target(port)
         scenario_adversarial_frames(port)
         scenario_full_match_to_settlement(port)

@@ -22,6 +22,7 @@ package.json                        @tencent-ai/workbuddy-analytics
 audio/*.wav                         52 条原创确定性 WAV（1,459,352 字节），与 assets/audio 逐字节一致
 utils/cues.js                       由 tools/sync_minigame_audio.py 从 tools/audio_catalog.json 生成
 utils/net.js                        双传输协议层：默认 wx.cloud.connectContainer，回退 wx.connectSocket
+utils/frame_contract.js             出站字段白名单投影（网关/小程序/Flutter 共享契约）
 utils/audio.js                      InnerAudioContext 优先级播放与有界 ducking
 utils/render.js                     Canvas 2d 辅助战场（只画服务端授权字段）
 pages/index/                        大厅：WSS 地址、房间、英雄、三态、门槛提示、图鉴入口
@@ -53,6 +54,7 @@ pages/gallery/                      52 条音效图鉴（试听）
 - `utils/audio.js` 实现 P0 紧急警报抢占与 700ms 低优先级 ducking，对应 WBS-23 的工程层逻辑；**没有** HRTF 卷积、距离衰减、墙体反射、响度一致性或专业混音。
 - 小程序没有系统 TTS（原 Flutter `flutter_tts` 不可用）。当前只用高对比文字 + `aria-label` 读屏降级；**全盲用户真机验收（WBS-25/27）未执行**，不能据本工程宣称无障碍达标。
 - Canvas 只绘制 `me` / `allies` / `units` / `enemies`（LastSeen）；隐藏敌方坐标不会进入客户端帧，符合 WBS-21 的服务端过滤结论。视觉是辅助通道，音频与播报才是主通道。
+- 全链路字段契约（R1-06）：`tools/wire_contract.json` 是网关出站、小程序与 Flutter 客户端共享的字段白名单；`server/src/bin/server.rs::outbound` 在发包前逐层投影，`minigame/utils/net.js` 与 `lib/online/online_battle.dart` 在解析入口再次投影。`tools/test_field_contract.py` 与真实 WebSocket E2E 校验每一层字段集合一致，防止内部字段或非声学信息意外泄漏。
 
 ## 5. 发布硬门槛（未闭环）
 

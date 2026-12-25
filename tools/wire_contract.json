@@ -1,0 +1,28 @@
+{
+  "protocol": 1,
+  "frame": [
+    "tick", "phase", "winner", "finish_reason", "scoreboard", "me",
+    "allies", "enemies", "units", "altar", "altar_team", "altar_progress",
+    "elapsed_seconds", "players_connected", "ready_count",
+    "required_players", "cooldowns", "attack_cooldown", "scan_cooldown"
+  ],
+  "player": [
+    "id", "name", "team", "hero", "pos", "facing", "hp", "max_hp",
+    "level", "gold", "kills", "deaths", "ready", "connected", "bot",
+    "bonus", "armor_rank", "sonar_rank"
+  ],
+  "unit": ["id", "kind", "team", "pos", "hp", "max_hp", "lane"],
+  "last_seen": [
+    "id", "name", "hero", "team", "pos", "hp", "max_hp",
+    "seen_at", "expires_at"
+  ],
+  "score": ["id", "name", "team", "hero", "kills", "deaths", "gold", "level"],
+  "event": ["cue", "text", "priority"],
+  "echo": ["kind", "label", "distance", "angle", "delay_ms", "target_id", "team"],
+  "welcome": [
+    "type", "player_id", "team", "slot", "room", "resume_token",
+    "protocol", "last_seq", "message"
+  ],
+  "point": ["x", "y"],
+  "error": ["type", "message"]
+}

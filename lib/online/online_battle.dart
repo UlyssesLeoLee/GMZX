@@ -7,6 +7,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import '../audio/audio_policy.dart';
 import '../audio/game_audio.dart';
 import 'error_feedback_policy.dart';
+import 'frame_contract.dart';
 import 'motion_cue_gate.dart';
 
 /// Thin online renderer: authority remains on the Rust server.
@@ -145,6 +146,9 @@ class _OnlineBattleScreenState extends State<OnlineBattleScreen> {
     Map<String,dynamic> packet;
     try{packet=Map<String,dynamic>.from(jsonDecode(incoming) as Map);}
     catch(_){return;}
+    // Defense in depth (R1-06): drop any field outside the published wire
+    // contract before welcome/frame/event/echoes reach UI or audio rendering.
+    packet=projectPacket(packet);
     if(!mounted)return;
     switch(packet['type']){
       case 'welcome':

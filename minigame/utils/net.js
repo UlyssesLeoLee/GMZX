@@ -4,6 +4,9 @@
 // Protocol is identical for both: first frame must be `join`, commands carry
 // a strictly increasing seq. See docs/cloudrun_deployment.md and
 // docs/wechat_minigame.md.
+// Every inbound packet is projected onto the outbound field allowlist before
+// reaching any page or renderer (R1-06 defense in depth).
+var contract = require('./frame_contract.js');
 
 var LOCAL_COMMAND_LIMIT = 12; // server allows 24/s; stay well below it
 var RECONNECT_DELAY_MS = 1200;
@@ -61,26 +64,27 @@ function createGateway(options) {
   function handlePacket(packet) {
     if (!packet || !packet.type) return;
     if (packet.type === 'welcome') {
-      resumeToken = packet.resume_token || null;
-      seq = Math.max(seq, Number(packet.last_seq) || 0);
-      state('connected', '已进入 ' + (packet.room || room));
-      if (opts.onWelcome) opts.onWelcome(packet);
+      var welcome = contract.projectWelcome(packet);
+      resumeToken = welcome.resume_token || null;
+      seq = Math.max(seq, Number(welcome.last_seq) || 0);
+      state('connected', '已进入 ' + (welcome.room || room));
+      if (opts.onWelcome) opts.onWelcome(welcome);
       return;
     }
     if (packet.type === 'frame') {
-      if (opts.onFrame) opts.onFrame(packet.data || {});
+      if (opts.onFrame) opts.onFrame(contract.projectFrame(packet.data || {}));
       return;
     }
     if (packet.type === 'event') {
-      if (opts.onEvent) opts.onEvent(packet.data || {});
+      if (opts.onEvent) opts.onEvent(contract.projectEvent(packet.data || {}));
       return;
     }
     if (packet.type === 'echoes') {
-      if (opts.onEchoes) opts.onEchoes(packet.returns || [], packet.seq);
+      if (opts.onEchoes) opts.onEchoes(contract.projectEchoes(packet.returns || []), packet.seq);
       return;
     }
     if (packet.type === 'error') {
-      fail(packet.message || '服务端拒绝了本次操作');
+      fail(contract.projectError(packet).message || '服务端拒绝了本次操作');
     }
   }
 

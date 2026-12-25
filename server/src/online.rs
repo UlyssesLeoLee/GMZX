@@ -1324,6 +1324,8 @@ mod tests {
         assert_eq!(arena.winner,Some("blue".into()));
         assert_eq!(arena.units.get(&core).unwrap().hp,0);
         assert_eq!(arena.frame(1).unwrap().scoreboard.len(),2);
+        assert!(arena.drain(1).iter().any(|e|e.cue=="victory"&&e.priority==0),
+            "core destruction must emit a P0 victory event");
     }
     #[test]
     fn passive_contact_is_audible_and_loses_memory_after_exit(){
